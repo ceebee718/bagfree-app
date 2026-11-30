@@ -75,7 +75,10 @@ exports.handler = async (event) => {
     const res = await fetch(url, {
       headers: {
         apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        // New-style sb_secret_ keys go in apikey only; legacy JWT keys also go in Authorization.
+    ...(SUPABASE_SERVICE_ROLE_KEY.startsWith('eyJ')
+      ? { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` }
+      : {}),
       },
     });
     if (!res.ok) return reply(502, { error: 'Could not load orders' });
