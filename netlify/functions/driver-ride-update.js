@@ -1,0 +1,108 @@
+// Driver page: accept a ride, move it along, and report the driver's position.
+// POST { pin, ride_number, action?, latitude?, longitude?, heading?, speed? }
+//   action: accept | arriving | pickedUp | inProgress | completed
+// Only the driver who accepted a ride can change it. Each status change
+// notifies the customer (database trigger) and updates their tracking screen.
+
+const { reply, preflight, env, dbConfigured, serviceHeaders, courierForPin } = require('./lib/ride-common');
+
+// action -> the statuses it may start from
+const FROM = {
+  arriving: ['driverAssigned'],
+  pickedUp: ['arriving'],
+  inProgress: ['arriving', 'pickedUp'],
+  completed: ['inProgress'],
+};
+const ACTIVE = '(driverAssigned,arriving,pickedUp,inProgress)';
+
+exports.handler = async (event) => {
+  const pre = preflight(event);
+  if (pre) return pre;
+  if (event.httpMethod !== 'POST') return reply(405, { error: 'Method not allowed' });
+  if (!dbConfigured() || !process.env.COURIER_PINS) return reply(500, { error: 'Driver tools are not configured on the server.' });
+
+  let body;
+  try { body = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Bad request' }); }
+
+  const driver = courierForPin(body.pin);
+  if (!driver) {
+    await new Promise((r) => setTimeout(r, 800));
+    return reply(401, { error: 'Wrong PIN' });
+  }
+
+  const rideNumber = String(body.ride_number || '').trim();
+  if (!/^RD-[A-Za-z0-9]+$/.test(rideNumber)) return reply(400, { error: 'Bad ride number' });
+
+  const { url } = env();
+  const json = { 'Content-Type': 'application/json' };
+  const rn = encodeURIComponent(rideNumber);
+  const me = encodeURIComponent(driver);
+
+  try {
+    const action = body.action;
+
+    if (action === 'accept') {
+      // Vehicle details from the drivers table (optional).
+      let d = {};
+      const dr = await fetch(`${url}/rest/v1/drivers?name=ilike.${encodeURIComponent(driver)}&active=eq.true&select=vehicle,plate,phone&limit=1`,
+        { headers: serviceHeaders() });
+      if (dr.ok) { const rows = await dr.json(); d = rows[0] || {}; }
+
+      // Only succeeds while nobody else has taken it.
+      const res = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&status=eq.requested`, {
+        method: 'PATCH',
+        headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
+        body: JSON.stringify({
+          status: 'driverAssigned',
+          driver_name: driver,
+          driver_vehicle: d.vehicle || null,
+          driver_plate: d.plate || null,
+          driver_phone: d.phone || null,
+        }),
+      });
+      if (!res.ok) { console.error('accept failed', await res.text()); return reply(502, { error: 'Could not accept the ride' }); }
+      const rows = await res.json();
+      if (!rows.length) return reply(409, { error: 'That ride was already taken or cancelled.' });
+      return reply(200, { ok: true, status: 'driverAssigned' });
+    }
+
+    if (action !== undefined) {
+      if (!FROM[action]) return reply(400, { error: 'Action not allowed' });
+      const res = await fetch(
+        `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.(${FROM[action].join(',')})`, {
+          method: 'PATCH',
+          headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
+          body: JSON.stringify({ status: action }),
+        });
+      if (!res.ok) { console.error('status change failed', await res.text()); return reply(502, { error: 'Could not update the ride' }); }
+      const rows = await res.json();
+      if (!rows.length) return reply(409, { error: 'The ride is not in the right step for that. Refresh and try again.' });
+    }
+
+    // Position ping (only for this driver's active ride).
+    const lat = Number(body.latitude), lng = Number(body.longitude);
+    if (body.latitude !== undefined && Number.isFinite(lat) && Number.isFinite(lng) &&
+        Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && action !== 'completed') {
+      const chk = await fetch(
+        `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.${ACTIVE}&select=id`,
+        { headers: serviceHeaders() });
+      const mine = chk.ok ? await chk.json() : [];
+      if (!mine.length) return reply(409, { error: 'This is not your active ride.' });
+      const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+      const res = await fetch(`${url}/rest/v1/courier_locations?on_conflict=order_number`, {
+        method: 'POST',
+        headers: serviceHeaders({ ...json, Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify({
+          order_number: rideNumber, courier_name: driver, latitude: lat, longitude: lng,
+          heading: num(body.heading), speed_mps: num(body.speed), updated_at: new Date().toISOString(),
+        }),
+      });
+      if (!res.ok) { console.error('location upsert failed', await res.text()); return reply(502, { error: 'Could not save location' }); }
+    }
+
+    return reply(200, { ok: true, status: action || null });
+  } catch (e) {
+    console.error('driver-ride-update failed', e);
+    return reply(502, { error: 'Update failed' });
+  }
+};

@@ -1,74 +1,59 @@
-// netlify/functions/create-ride-checkout.js
+// Creates the Stripe Checkout payment for ONE ride.
 //
-// Creates a Stripe Checkout session for ONE ride, called by the BagFree
-// mobile app when the user confirms a ride.
+// The app sends only places and a ride type. The price is worked out HERE from
+// the real driving route and the ride_pricing table, so the app can never pick
+// its own price. The ride itself is created later (ride-payment-status.js or
+// app-stripe-webhook.js) once Stripe confirms the money.
 //
-// The price is decided HERE, on the server, from the ride type — the app
-// can never send an amount. Keep RIDE_TYPES in sync with the fares shown
-// in the app's ride_request_screen.dart until fares become dynamic.
+// POST { ride_type, pickup: {label,lat,lng}, dropoff: {label,lat,lng} }
+// Header: Authorization: Bearer <app sign-in token>
+// -> { url, id, fare_cents, distance_m, duration_s }
 //
-// REQUIRED ENV VARS (Netlify → Site Settings → Environment Variables):
-//   APP_STRIPE_SECRET_KEY  — sk_test_... while testing, sk_live_... when live
-//
-// Request:  POST { ride_type: 'economy' | 'comfort' | 'xl', pickup, dropoff }
-// Response: { url, id } — url is the Stripe-hosted payment page to open.
+// Env: APP_STRIPE_SECRET_KEY (+ the ride-common ones)
 
 const Stripe = require('stripe');
+const { reply, preflight, env, dbConfigured, userFromRequest, point, quote } = require('./lib/ride-common');
 
-// Amounts are in cents.
-const RIDE_TYPES = {
-  economy: { name: 'BagFree Ride — Economy', amount: 1600 },
-  comfort: { name: 'BagFree Ride — Comfort', amount: 2400 },
-  xl: { name: 'BagFree Ride — XL', amount: 3400 }
-};
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
-};
-
-function reply(statusCode, body) {
-  return {
-    statusCode,
-    headers: { ...CORS, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  };
-}
+const NAMES = { economy: 'Economy', comfort: 'Comfort', xl: 'XL' };
 
 exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 204, headers: CORS, body: '' };
-  }
-  if (event.httpMethod !== 'POST') {
-    return reply(405, { error: 'Method not allowed' });
+  const pre = preflight(event);
+  if (pre) return pre;
+  if (event.httpMethod !== 'POST') return reply(405, { error: 'Method not allowed' });
+
+  const { stripe: stripeSecret } = env();
+  if (!stripeSecret || !dbConfigured()) {
+    console.error('Ride payment env vars are missing');
+    return reply(500, { error: 'Ride payments are not configured on the server' });
   }
 
-  const stripeSecret = process.env.APP_STRIPE_SECRET_KEY;
-  if (!stripeSecret) {
-    console.error('APP_STRIPE_SECRET_KEY env var is not set');
-    return reply(500, { error: 'Stripe is not configured on the server' });
+  const user = await userFromRequest(event);
+  if (!user) return reply(401, { error: 'Please sign in to book a ride.' });
+
+  let body;
+  try { body = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
+
+  const rideType = String(body.ride_type || '').toLowerCase();
+  if (!NAMES[rideType]) return reply(400, { error: 'Invalid ride type' });
+
+  const from = point(body.pickup), to = point(body.dropoff);
+  const pickupLabel = String((body.pickup && body.pickup.label) || '').trim().slice(0, 200);
+  const dropoffLabel = String((body.dropoff && body.dropoff.label) || '').trim().slice(0, 200);
+  if (!from || !to || !pickupLabel || !dropoffLabel) {
+    return reply(400, { error: 'Pick a pickup and a destination from the suggestions.' });
   }
 
-  let payload;
+  let q;
   try {
-    payload = JSON.parse(event.body || '{}');
+    q = await quote(from, to);
   } catch (e) {
-    return reply(400, { error: 'Invalid JSON' });
+    if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
+    console.error('create-ride-checkout quote failed', e);
+    return reply(502, { error: 'Could not price this trip right now.' });
   }
+  const fare = q.fares[rideType];
+  if (!Number.isInteger(fare) || fare < 50) return reply(500, { error: 'Pricing is not set up for this ride type' });
 
-  const rideType = String(payload.ride_type || '').toLowerCase();
-  const pickup = String(payload.pickup || '').trim().slice(0, 200);
-  const dropoff = String(payload.dropoff || '').trim().slice(0, 200);
-
-  if (!Object.prototype.hasOwnProperty.call(RIDE_TYPES, rideType)) {
-    return reply(400, { error: 'Invalid ride_type' });
-  }
-  if (!pickup || !dropoff) {
-    return reply(400, { error: 'Pickup and dropoff are required' });
-  }
-
-  const ride = RIDE_TYPES[rideType];
   const stripe = new Stripe(stripeSecret, { apiVersion: '2024-06-20' });
   const baseUrl = process.env.URL || `https://${event.headers.host || 'bagfree.app'}`;
 
@@ -76,42 +61,44 @@ exports.handler = async (event) => {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       payment_method_types: ['card'],
-      line_items: [
-        {
-          price_data: {
-            currency: 'usd',
-            unit_amount: ride.amount,
-            product_data: {
-              name: ride.name,
-              description: `${pickup} → ${dropoff}`.slice(0, 300)
-            }
+      ...(user.email ? { customer_email: user.email } : {}),
+      line_items: [{
+        price_data: {
+          currency: 'usd',
+          unit_amount: fare,
+          product_data: {
+            name: `BagFree Ride — ${NAMES[rideType]}`,
+            description: `${pickupLabel} → ${dropoffLabel}`.slice(0, 300),
           },
-          quantity: 1
-        }
-      ],
-      // type: 'ride' lets webhooks tell a ride apart from a reservation.
+        },
+        quantity: 1,
+      }],
+      // Everything the ride needs, so it can be created after payment.
       metadata: {
         type: 'ride',
+        user_id: user.id,
         ride_type: rideType,
-        pickup,
-        dropoff,
-        source: 'mobile_app'
+        pickup: pickupLabel,
+        dropoff: dropoffLabel,
+        pickup_lat: String(from.lat), pickup_lng: String(from.lng),
+        dropoff_lat: String(to.lat), dropoff_lng: String(to.lng),
+        distance_m: String(q.distance_m), duration_s: String(q.duration_s),
+        source: 'mobile_app',
       },
       payment_intent_data: {
         description: `BagFree ride (${rideType})`,
         statement_descriptor_suffix: 'BAGFREE',
-        metadata: { type: 'ride', ride_type: rideType }
+        metadata: { type: 'ride', ride_type: rideType },
       },
       success_url: `${baseUrl}/ride-payment.html?status=paid&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${baseUrl}/ride-payment.html?status=cancelled`
+      cancel_url: `${baseUrl}/ride-payment.html?status=cancelled`,
     });
-
-    return reply(200, { url: session.url, id: session.id });
+    return reply(200, {
+      url: session.url, id: session.id,
+      fare_cents: fare, distance_m: q.distance_m, duration_s: q.duration_s,
+    });
   } catch (err) {
     console.error('create-ride-checkout failed:', err);
-    return reply(500, {
-      error: 'Failed to create checkout session',
-      detail: err.message || String(err)
-    });
+    return reply(500, { error: 'Failed to create checkout session', detail: err.message || String(err) });
   }
 };

@@ -28,6 +28,18 @@
   .live { color: var(--ok); } .err { color: var(--bad); }
   .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--ok); margin-right:6px; animation: p 1.4s infinite; }
   @keyframes p { 50% { opacity:.3; } }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tabs button { margin-top:0; background:transparent; color:var(--gold); border:1px solid #2a3560; }
+  .tabs button.on { background:var(--gold); color:#1a1405; border-color:var(--gold); }
+  .h { color:var(--muted); font-size:13px; margin:14px 0 8px; text-transform:uppercase; letter-spacing:.6px; }
+  .ride { background:var(--card); border:1px solid #243059; border-radius:16px; padding:14px; margin-bottom:10px; }
+  .ride .t { display:flex; justify-content:space-between; align-items:baseline; }
+  .ride .t b { color:var(--gold); } .ride .fare { font-weight:700; }
+  .ride .leg { color:var(--text); margin-top:6px; font-size:15px; }
+  .leg small { color:var(--muted); display:block; font-size:12px; }
+  .card .leg { margin-top:8px; }
+  .ride button { margin-top:10px; }
+  a.nav { display:block; text-align:center; text-decoration:none; padding:14px; border-radius:12px; border:1px solid var(--gold); color:var(--gold); font-weight:700; margin-top:10px; }
   .hidden { display:none; }
 </style>
 </head>
@@ -43,9 +55,33 @@
   </section>
 
   <section id="list" class="hidden">
+    <div class="tabs">
+      <button id="tabRides" data-tab="rides">Rides</button>
+      <button id="tabOrders" data-tab="orders">Deliveries</button>
+    </div>
+    <div id="rides"></div>
     <div id="orders"></div>
-    <button class="ghost" id="refreshBtn">Refresh orders</button>
+    <button class="ghost" id="refreshBtn">Refresh</button>
     <button class="ghost" id="signOutBtn">Sign out</button>
+  </section>
+
+  <section id="ride" class="hidden">
+    <div class="card">
+      <div><b id="rNum"></b><span class="pill" id="rStatus"></span></div>
+      <div class="leg" style="margin-top:8px"><small>Pickup</small><span id="rPickup"></span></div>
+      <div class="leg"><small>Drop-off</small><span id="rDropoff"></span></div>
+      <div class="leg"><small>Fare</small><span id="rFare"></span></div>
+      <a class="nav" id="rNav" target="_blank" rel="noopener">Navigate</a>
+    </div>
+    <div class="card">
+      <button id="rShareBtn">Start sharing my location</button>
+      <div class="status" id="rShareStatus">Location is not being shared.</div>
+    </div>
+    <div class="card">
+      <button id="rNext"></button>
+      <div class="status" id="rMsg"></div>
+    </div>
+    <button class="ghost" id="rBack">Back to rides</button>
   </section>
 
   <section id="job" class="hidden">
@@ -83,8 +119,11 @@
   let watchId = null;       // geolocation watch
   let wakeLock = null;
   let lastSent = 0, lastLat = null, lastLng = null;
+  let tab = sessionStorage.getItem('courierTab') || 'rides';
+  let shareEls = { btn: $('shareBtn'), status: $('shareStatus') };
+  let refreshTimer = null;
 
-  const show = (name) => ['login','list','job'].forEach((s) => $(s).classList.toggle('hidden', s !== name));
+  const show = (name) => ['login','list','job','ride'].forEach((s) => $(s).classList.toggle('hidden', s !== name));
 
   async function call(fn, payload) {
     const res = await fetch(API + fn, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ pin, ...payload }) });
@@ -92,6 +131,121 @@
     if (!res.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
+
+  function setTab(t) {
+    tab = t; sessionStorage.setItem('courierTab', t);
+    $('tabRides').classList.toggle('on', t === 'rides');
+    $('tabOrders').classList.toggle('on', t === 'orders');
+    $('rides').classList.toggle('hidden', t !== 'rides');
+    $('orders').classList.toggle('hidden', t !== 'orders');
+  }
+  function loadList() {
+    clearTimeout(refreshTimer);
+    setTab(tab);
+    return tab === 'rides' ? loadRides() : loadOrders();
+  }
+  document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { setTab(b.getAttribute('data-tab')); loadList(); }; });
+
+  const money = (c) => '$' + (c / 100).toFixed(2);
+  const miles = (m) => (m / 1609.344).toFixed(1) + ' mi';
+  function leg(label, text) {
+    const d = document.createElement('div'); d.className = 'leg';
+    const sm = document.createElement('small'); sm.textContent = label;
+    d.appendChild(sm); d.appendChild(document.createTextNode(text)); return d;
+  }
+  function rideCard(r, opts) {
+    const c = document.createElement('div'); c.className = 'ride';
+    const t = document.createElement('div'); t.className = 't';
+    const b = document.createElement('b'); b.textContent = r.ride_number;
+    const f = document.createElement('span'); f.className = 'fare'; f.textContent = money(r.fare_cents);
+    t.appendChild(b); t.appendChild(f); c.appendChild(t);
+    c.appendChild(leg('Pickup', r.pickup)); c.appendChild(leg('Drop-off', r.dropoff));
+    const meta = document.createElement('small'); meta.style.color = 'var(--muted)';
+    meta.textContent = [r.ride_type, r.distance_m ? miles(r.distance_m) : null, r.duration_s ? Math.round(r.duration_s / 60) + ' min' : null].filter(Boolean).join(' · ');
+    c.appendChild(meta);
+    const btn = document.createElement('button');
+    btn.textContent = opts.label; if (opts.ghost) btn.className = 'ghost';
+    btn.onclick = () => opts.onClick(btn);
+    c.appendChild(btn);
+    return c;
+  }
+
+  async function loadRides() {
+    $('rides').innerHTML = '<div class="card">Loading…</div>';
+    try {
+      const data = await call('driver-rides', {});
+      courier = data.driver;
+      $('who').textContent = 'Signed in as ' + courier;
+      const box = $('rides'); box.innerHTML = '';
+      if (data.mine.length) {
+        const h = document.createElement('div'); h.className = 'h'; h.textContent = 'Your ride'; box.appendChild(h);
+        data.mine.forEach((r) => box.appendChild(rideCard(r, { label: 'Open (' + r.status + ')', onClick: () => openRide(r) })));
+      }
+      const h2 = document.createElement('div'); h2.className = 'h'; h2.textContent = 'Waiting for a driver'; box.appendChild(h2);
+      if (!data.open.length) { const e = document.createElement('div'); e.className = 'card'; e.textContent = 'No ride requests right now. This list refreshes by itself.'; box.appendChild(e); }
+      data.open.forEach((r) => box.appendChild(rideCard(r, {
+        label: 'Accept this ride',
+        onClick: async (btn) => {
+          btn.disabled = true; btn.textContent = 'Accepting…';
+          try { await call('driver-ride-update', { ride_number: r.ride_number, action: 'accept' }); openRide({ ...r, status: 'driverAssigned' }); }
+          catch (e) { btn.disabled = false; btn.textContent = 'Accept this ride'; alert(e.message); loadList(); }
+        },
+      })));
+      show('list');
+      refreshTimer = setTimeout(() => { if (!$('list').classList.contains('hidden') && tab === 'rides') loadRides(); }, 10000);
+    } catch (e) {
+      sessionStorage.removeItem('courierPin'); pin = '';
+      $('loginErr').textContent = e.message; show('login');
+    }
+  }
+
+  // ---------- an accepted ride ----------
+  const NEXT = {
+    driverAssigned: { action: 'arriving', label: "I'm on my way to the pickup" },
+    arriving: { action: 'pickedUp', label: 'Rider picked up' },
+    pickedUp: { action: 'inProgress', label: 'Start trip' },
+    inProgress: { action: 'completed', label: 'Complete ride' },
+  };
+  function navUrl(r, toPickup) {
+    const lat = toPickup ? r.pickup_lat : r.dropoff_lat, lng = toPickup ? r.pickup_lng : r.dropoff_lng;
+    const q = (lat != null && lng != null) ? lat + ',' + lng : encodeURIComponent(toPickup ? r.pickup : r.dropoff);
+    return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + q;
+  }
+  function renderRide() {
+    const r = current;
+    $('rNum').textContent = r.ride_number; $('rStatus').textContent = r.status;
+    $('rPickup').textContent = r.pickup; $('rDropoff').textContent = r.dropoff;
+    $('rFare').textContent = money(r.fare_cents) + (r.distance_m ? ' · ' + miles(r.distance_m) : '');
+    const toPickup = r.status === 'driverAssigned' || r.status === 'arriving';
+    $('rNav').href = navUrl(r, toPickup);
+    $('rNav').textContent = toPickup ? 'Navigate to pickup' : 'Navigate to drop-off';
+    $('rNav').classList.toggle('hidden', r.status === 'completed');
+    const n = NEXT[r.status];
+    $('rNext').classList.toggle('hidden', !n);
+    if (n) $('rNext').textContent = n.label;
+  }
+  function openRide(r) {
+    current = { ...r, kind: 'ride' };
+    shareEls = { btn: $('rShareBtn'), status: $('rShareStatus') };
+    $('rMsg').textContent = '';
+    renderRide(); show('ride');
+    // Customers see the car moving once the driver is on the way.
+    if (['arriving', 'pickedUp', 'inProgress'].includes(r.status) && watchId == null) startSharing();
+  }
+  $('rNext').onclick = async () => {
+    const n = NEXT[current.status]; if (!n) return;
+    const btn = $('rNext'); btn.disabled = true; $('rMsg').className = 'status'; $('rMsg').textContent = 'Updating…';
+    try {
+      await call('driver-ride-update', { ride_number: current.ride_number, action: n.action });
+      current.status = n.action; renderRide();
+      $('rMsg').className = 'status live'; $('rMsg').textContent = 'Customer updated ✓';
+      if (n.action === 'arriving' && watchId == null) startSharing();
+      if (n.action === 'completed') { stopSharing('Ride complete. Location sharing stopped.'); }
+    } catch (e) { $('rMsg').className = 'status err'; $('rMsg').textContent = e.message; }
+    btn.disabled = false;
+  };
+  $('rShareBtn').onclick = () => (watchId == null ? startSharing() : stopSharing());
+  $('rBack').onclick = () => { stopSharing(); loadList(); };
 
   async function loadOrders() {
     $('orders').innerHTML = '<div class="card">Loading…</div>';
@@ -121,7 +275,8 @@
   }
 
   function openJob(o) {
-    current = o;
+    current = { ...o, kind: 'order' };
+    shareEls = { btn: $('shareBtn'), status: $('shareStatus') };
     $('jobNum').textContent = o.order_number;
     $('jobStatus').textContent = o.status;
     $('jobAddr').textContent = o.delivery_address || o.location_label || '';
@@ -150,25 +305,26 @@
     if (now - lastSent < 5000 || (moved < 10 && now - lastSent < 20000)) return;
     lastSent = now; lastLat = latitude; lastLng = longitude;
     try {
-      await call('courier-update', { order_number: current.order_number, latitude, longitude, heading, speed });
-      $('shareStatus').innerHTML = '<span class="dot"></span><span class="live">Sharing live location</span> · ' + new Date().toLocaleTimeString();
-    } catch (e) { $('shareStatus').innerHTML = '<span class="err">' + e.message + '</span>'; }
+      if (current.kind === 'ride') await call('driver-ride-update', { ride_number: current.ride_number, latitude, longitude, heading, speed });
+      else await call('courier-update', { order_number: current.order_number, latitude, longitude, heading, speed });
+      shareEls.status.innerHTML = '<span class="dot"></span><span class="live">Sharing live location</span> · ' + new Date().toLocaleTimeString();
+    } catch (e) { shareEls.status.innerHTML = '<span class="err">' + e.message + '</span>'; }
   }
 
   function startSharing() {
-    if (!navigator.geolocation) { $('shareStatus').textContent = 'This device has no location support.'; return; }
-    $('shareBtn').textContent = 'Stop sharing';
-    $('shareStatus').textContent = 'Getting your location…';
+    if (!navigator.geolocation) { shareEls.status.textContent = 'This device has no location support.'; return; }
+    shareEls.btn.textContent = 'Stop sharing';
+    shareEls.status.textContent = 'Getting your location…';
     keepAwake();
     watchId = navigator.geolocation.watchPosition(sendPosition,
-      (err) => { $('shareStatus').innerHTML = '<span class="err">' + (err.code === 1 ? 'Location permission denied. Allow it in browser settings.' : err.message) + '</span>'; },
+      (err) => { shareEls.status.innerHTML = '<span class="err">' + (err.code === 1 ? 'Location permission denied. Allow it in browser settings.' : err.message) + '</span>'; },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
   }
   function stopSharing(msg) {
     if (watchId != null) navigator.geolocation.clearWatch(watchId);
     watchId = null; release();
-    $('shareBtn').textContent = 'Start sharing my location';
-    $('shareStatus').textContent = msg || 'Location is not being shared.';
+    shareEls.btn.textContent = 'Start sharing my location';
+    shareEls.status.textContent = msg || 'Location is not being shared.';
   }
 
   $('shareBtn').onclick = () => (watchId == null ? startSharing() : stopSharing());
@@ -191,13 +347,13 @@
     };
   });
 
-  $('loginBtn').onclick = () => { pin = $('pin').value.trim(); if (!pin) return; sessionStorage.setItem('courierPin', pin); $('loginErr').textContent=''; loadOrders(); };
+  $('loginBtn').onclick = () => { pin = $('pin').value.trim(); if (!pin) return; sessionStorage.setItem('courierPin', pin); $('loginErr').textContent=''; loadList(); };
   $('pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
-  $('refreshBtn').onclick = loadOrders;
-  $('backBtn').onclick = () => { stopSharing(); loadOrders(); };
-  $('signOutBtn').onclick = () => { stopSharing(); sessionStorage.removeItem('courierPin'); pin = ''; $('pin').value=''; $('who').textContent='Enter your courier PIN'; show('login'); };
+  $('refreshBtn').onclick = loadList;
+  $('backBtn').onclick = () => { stopSharing(); loadList(); };
+  $('signOutBtn').onclick = () => { stopSharing(); clearTimeout(refreshTimer); sessionStorage.removeItem('courierPin'); pin = ''; $('pin').value=''; $('who').textContent='Enter your courier PIN'; show('login'); };
 
-  if (pin) loadOrders(); else show('login');
+  if (pin) loadList(); else show('login');
 })();
 </script>
 </body>
