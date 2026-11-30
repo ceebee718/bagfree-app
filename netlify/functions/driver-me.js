@@ -1,6 +1,8 @@
 // The app's Driver mode: "am I a driver?" and the on/off duty switch.
 // POST {}                    -> { is_driver, name?, on_duty? }
 // POST { on_duty: true|false } -> same, after switching
+// POST { profile: { vehicle, plate, phone } } -> saves the driver's own vehicle details
+// (returned as vehicle/plate/phone too)
 // Header: Authorization: Bearer <app sign-in token>
 
 const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest } = require('./lib/ride-common');
@@ -18,7 +20,28 @@ exports.handler = async (event) => {
   const { url } = env();
   const where = `user_id=eq.${user.id}&active=eq.true`;
 
+  const shape = (d) => ({ is_driver: true, name: d.name, on_duty: d.on_duty, vehicle: d.vehicle || '', plate: d.plate || '', phone: d.phone || '' });
+
+  if (body.profile && typeof body.profile === 'object') {
+    const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+    const vehicle = clean(body.profile.vehicle, 60), plate = clean(body.profile.plate, 12).toUpperCase(), phone = clean(body.profile.phone, 20);
+    if (!vehicle || !plate) return reply(400, { error: 'Enter your vehicle (make, model, colour) and license plate.' });
+    const r = await fetch(`${url}/rest/v1/drivers?${where}`, {
+      method: 'PATCH',
+      headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+      body: JSON.stringify({ vehicle, plate, phone: phone || null }),
+    });
+    const rows = r.ok ? await r.json() : [];
+    if (!rows[0]) return reply(403, { error: 'This account is not set up as a driver.' });
+    return reply(200, shape(rows[0]));
+  }
+
   if (typeof body.on_duty === 'boolean') {
+    if (body.on_duty) {
+      const c = await fetch(`${url}/rest/v1/drivers?${where}&select=vehicle,plate&limit=1`, { headers: serviceHeaders() });
+      const d = c.ok ? (await c.json())[0] : null;
+      if (d && (!d.vehicle || !d.plate)) return reply(400, { error: 'Add your vehicle and license plate before going on duty.' });
+    }
     const r = await fetch(`${url}/rest/v1/drivers?${where}`, {
       method: 'PATCH',
       headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
@@ -26,11 +49,11 @@ exports.handler = async (event) => {
     });
     const rows = r.ok ? await r.json() : [];
     if (!rows[0]) return reply(200, { is_driver: false });
-    return reply(200, { is_driver: true, name: rows[0].name, on_duty: rows[0].on_duty });
+    return reply(200, shape(rows[0]));
   }
 
-  const r = await fetch(`${url}/rest/v1/drivers?${where}&select=name,on_duty&limit=1`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/drivers?${where}&select=name,on_duty,vehicle,plate,phone&limit=1`, { headers: serviceHeaders() });
   const rows = r.ok ? await r.json() : [];
   if (!rows[0]) return reply(200, { is_driver: false });
-  return reply(200, { is_driver: true, name: rows[0].name, on_duty: rows[0].on_duty });
+  return reply(200, shape(rows[0]));
 };
