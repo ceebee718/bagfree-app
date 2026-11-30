@@ -4,7 +4,7 @@
 const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest } = require('./lib/ride-common');
 
 const COLS = 'ride_number,status,pickup,dropoff,ride_type,fare_cents,distance_m,duration_s,' +
-  'pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,created_at,driver_name';
+  'pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,created_at,driver_name,stops,stop_index';
 
 exports.handler = async (event) => {
   const pre = preflight(event);

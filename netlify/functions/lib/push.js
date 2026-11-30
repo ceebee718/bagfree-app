@@ -103,6 +103,7 @@ function rideMessage(status, ride) {
   switch (status) {
     case 'driverAssigned': return { title: 'Driver found', body: `${who} accepted your ride.` };
     case 'arriving': return { title: 'Your driver is on the way', body: car ? `${who} · ${car}` : `${who} is heading to your pickup.` };
+    case 'stopDone': return { title: 'Stop complete', body: `${who} is heading to your next stop.` };
     case 'completed': return { title: "You've arrived", body: 'Thanks for riding with BagFree.' };
     case 'requested': return { title: 'Finding you another driver', body: 'Your driver is no longer available. We are finding you another one.' };
     case 'expired': return { title: 'No driver available', body: 'We could not find a driver, so your ride was cancelled and refunded in full.' };

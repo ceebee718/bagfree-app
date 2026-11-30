@@ -106,11 +106,39 @@ function point(p) {
 // ---------- routing + fares ----------
 const MAX_TRIP_MILES = 120;
 
-// Driving distance (metres) and time (seconds) between two points, via Mapbox.
-async function drivingRoute(from, to) {
+// Max extra stops between pickup and destination.
+const MAX_STOPS = 3;
+
+// Cleans the stops sent by the app -> [{label,lat,lng}] (or null if invalid).
+function parseStops(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_STOPS) return null;
+  const out = [];
+  for (const s of raw) {
+    const p = point(s);
+    const label = String((s && s.label) || '').trim().slice(0, 70);
+    if (!p || !label) return null;
+    out.push({ label, lat: Math.round(p.lat * 1e5) / 1e5, lng: Math.round(p.lng * 1e5) / 1e5 });
+  }
+  return out;
+}
+
+// Stripe metadata values are limited to 500 characters, so stops travel compactly.
+const encodeStops = (stops) => JSON.stringify(stops.map((s) => ({ l: s.label, a: s.lat, o: s.lng })));
+function decodeStops(str) {
+  try {
+    const arr = JSON.parse(str || '[]');
+    return parseStops(arr.map((s) => ({ label: s.l, lat: s.a, lng: s.o }))) || [];
+  } catch { return []; }
+}
+
+// Driving distance (metres) and time (seconds) through [from, ...stops, to] via Mapbox.
+async function drivingRoute(from, to, stops) {
   const { mapbox } = env();
   if (!mapbox) { const e = new Error('Maps are not configured on the server'); e.code = 'NO_MAPS'; throw e; }
-  const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${from.lng},${from.lat};${to.lng},${to.lat}` +
+  const pts = [from, ...(stops || []), to];
+  const path = pts.map((p) => `${p.lng},${p.lat}`).join(';');
+  const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${path}` +
     `?overview=false&access_token=${encodeURIComponent(mapbox)}`;
   const res = await fetch(u);
   if (!res.ok) { const e = new Error('Routing failed'); e.code = 'ROUTE_FAILED'; throw e; }
@@ -137,16 +165,23 @@ function fareCents(p, distance_m, duration_s) {
   return Math.max(p.min_cents, Math.round(raw));
 }
 
-// { distance_m, duration_s, fares: { economy, comfort, xl } } for a trip.
-async function quote(from, to) {
-  const route = await drivingRoute(from, to);
+// { distance_m, duration_s, stops, stop_fee_cents, fares } for a trip. Each extra stop adds
+// ride_pricing.stop_cents (default 200) on top of the distance/time fare.
+async function quote(from, to, stops) {
+  stops = stops || [];
+  const route = await drivingRoute(from, to, stops);
   if (route.distance_m / 1609.344 > MAX_TRIP_MILES) {
     const e = new Error(`Trips are limited to ${MAX_TRIP_MILES} miles`); e.code = 'TOO_LONG'; throw e;
   }
   const pricing = await loadPricing();
   const fares = {};
-  for (const [type, p] of Object.entries(pricing)) fares[type] = fareCents(p, route.distance_m, route.duration_s);
-  return { ...route, fares };
+  let stopFee = 0;
+  for (const [type, p] of Object.entries(pricing)) {
+    const fee = stops.length * (Number.isInteger(p.stop_cents) ? p.stop_cents : 200);
+    fares[type] = fareCents(p, route.distance_m, route.duration_s) + fee;
+    stopFee = fee;
+  }
+  return { ...route, stops: stops.length, stop_fee_cents: stopFee, fares };
 }
 
 // ---------- rides ----------
@@ -180,6 +215,7 @@ async function createRideOnce(id, md, amount) {
       pickup_lat: num(md.pickup_lat), pickup_lng: num(md.pickup_lng),
       dropoff_lat: num(md.dropoff_lat), dropoff_lng: num(md.dropoff_lng),
       distance_m: num(md.distance_m), duration_s: num(md.duration_s),
+      stops: decodeStops(md.stops),
     }),
   });
   if (res.ok) {
@@ -290,6 +326,6 @@ async function cancelAndRefund(rideId, allowed) {
 
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
-  courierForPin, driverFromRequest, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
+  courierForPin, driverFromRequest, parseStops, encodeStops, decodeStops, MAX_STOPS, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
   ensureRideFromSession, ensureRideFromPaymentIntent, num, RIDER_CANCELLABLE, cancelAndRefund,
 };

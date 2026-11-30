@@ -11,7 +11,7 @@
 // Env: APP_STRIPE_SECRET_KEY, APP_STRIPE_PUBLISHABLE_KEY (pk_live_... / pk_test_...)
 
 const Stripe = require('stripe');
-const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, quote } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, quote, parseStops, encodeStops } = require('./lib/ride-common');
 
 // The rider's Stripe customer (so the payment sheet can remember their cards).
 // Best-effort: if anything fails the ride can still be paid with a new card.
@@ -64,9 +64,12 @@ exports.handler = async (event) => {
     return reply(400, { error: 'Pick a pickup and a destination from the suggestions.' });
   }
 
+  const stops = parseStops(body.stops);
+  if (!stops) return reply(400, { error: 'Up to 3 stops, each picked from the suggestions.' });
+
   let q;
   try {
-    q = await quote(from, to);
+    q = await quote(from, to, stops);
   } catch (e) {
     if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
     console.error('create-ride-payment-intent quote failed', e);
@@ -93,7 +96,7 @@ exports.handler = async (event) => {
       currency: 'usd',
       automatic_payment_methods: { enabled: true },
       ...(user.email ? { receipt_email: user.email } : {}),
-      description: `BagFree ride (${rideType}): ${pickupLabel} -> ${dropoffLabel}`.slice(0, 300),
+      description: `BagFree ride (${rideType}): ${pickupLabel} -> ${dropoffLabel}${stops.length ? ` (+${stops.length} stop${stops.length > 1 ? 's' : ''})` : ''}`.slice(0, 300),
       statement_descriptor_suffix: 'BAGFREE',
       // Everything the ride needs, so it can be created after payment.
       metadata: {
@@ -105,6 +108,7 @@ exports.handler = async (event) => {
         pickup_lat: String(from.lat), pickup_lng: String(from.lng),
         dropoff_lat: String(to.lat), dropoff_lng: String(to.lng),
         distance_m: String(q.distance_m), duration_s: String(q.duration_s),
+        ...(stops.length ? { stops: encodeStops(stops) } : {}),
         source: 'mobile_app_sheet',
       },
     });

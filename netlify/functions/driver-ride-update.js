@@ -1,6 +1,6 @@
 // Driver page: accept a ride, move it along, and report the driver's position.
 // POST { pin | Bearer sign-in, ride_number, action?, latitude?, longitude?, heading?, speed? }
-//   action: accept | arriving | pickedUp | inProgress | completed | release
+//   action: accept | arriving | pickedUp | inProgress | stopDone | completed | release
 // Only the driver who accepted a ride can change it. Each status change
 // notifies the customer (database trigger) and updates their tracking screen.
 
@@ -84,7 +84,38 @@ exports.handler = async (event) => {
       return reply(200, { ok: true, status: 'requested' });
     }
 
+    if (action === 'stopDone') {
+      // Marks the next stop as done (only while the trip is under way).
+      const cur = await fetch(
+        `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=eq.inProgress&select=stops,stop_index`,
+        { headers: serviceHeaders() });
+      const rows = cur.ok ? await cur.json() : [];
+      const r0 = rows[0];
+      if (!r0 || r0.stop_index >= (r0.stops || []).length) return reply(409, { error: 'There is no stop left to complete.' });
+      // Matching on the old stop_index makes a double tap harmless.
+      const res = await fetch(
+        `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=eq.inProgress&stop_index=eq.${r0.stop_index}`, {
+          method: 'PATCH',
+          headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
+          body: JSON.stringify({ stop_index: r0.stop_index + 1 }),
+        });
+      if (!res.ok) { console.error('stopDone failed', await res.text()); return reply(502, { error: 'Could not update the ride' }); }
+      const upd = await res.json();
+      if (!upd.length) return reply(409, { error: 'Already marked. Refresh and try again.' });
+      await notifyRide(upd[0], 'stopDone');
+      return reply(200, { ok: true, status: 'inProgress', stop_index: r0.stop_index + 1 });
+    }
+
     if (action !== undefined) {
+      if (action === 'completed') {
+        const cur = await fetch(
+          `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=eq.inProgress&select=stops,stop_index`,
+          { headers: serviceHeaders() });
+        const rows = cur.ok ? await cur.json() : [];
+        if (rows[0] && rows[0].stop_index < (rows[0].stops || []).length) {
+          return reply(409, { error: 'Finish every stop before completing the ride.' });
+        }
+      }
       if (!FROM[action]) return reply(400, { error: 'Action not allowed' });
       const res = await fetch(
         `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.(${FROM[action].join(',')})`, {

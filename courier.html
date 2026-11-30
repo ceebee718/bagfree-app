@@ -236,22 +236,30 @@
     pickedUp: { action: 'inProgress', label: 'Start trip' },
     inProgress: { action: 'completed', label: 'Complete ride' },
   };
+  // Extra stops: the next one not yet visited (only once the trip is under way).
+  function nextStop(r) {
+    const st = r.stops || [];
+    return r.status === 'inProgress' && (r.stop_index || 0) < st.length ? st[r.stop_index || 0] : null;
+  }
   function navUrl(r, toPickup) {
-    const lat = toPickup ? r.pickup_lat : r.dropoff_lat, lng = toPickup ? r.pickup_lng : r.dropoff_lng;
-    const q = (lat != null && lng != null) ? lat + ',' + lng : encodeURIComponent(toPickup ? r.pickup : r.dropoff);
+    const ns = toPickup ? null : nextStop(r);
+    const lat = toPickup ? r.pickup_lat : ns ? ns.lat : r.dropoff_lat, lng = toPickup ? r.pickup_lng : ns ? ns.lng : r.dropoff_lng;
+    const label = toPickup ? r.pickup : ns ? ns.label : r.dropoff;
+    const q = (lat != null && lng != null) ? lat + ',' + lng : encodeURIComponent(label);
     return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + q;
   }
   function renderRide() {
     const r = current;
     $('rNum').textContent = r.ride_number; $('rStatus').textContent = r.status;
-    $('rPickup').textContent = r.pickup; $('rDropoff').textContent = r.dropoff;
+    $('rPickup').textContent = r.pickup;
+    $('rDropoff').textContent = (r.stops || []).map((s, i) => ((i < (r.stop_index || 0)) ? '✓ ' : '') + 'Stop ' + (i + 1) + ': ' + s.label + ' → ').join('') + r.dropoff;
     $('rFare').textContent = money(r.fare_cents) + (r.distance_m ? ' · ' + miles(r.distance_m) : '');
     const toPickup = r.status === 'driverAssigned' || r.status === 'arriving';
     $('rNav').href = navUrl(r, toPickup);
-    $('rNav').textContent = toPickup ? 'Navigate to pickup' : 'Navigate to drop-off';
+    $('rNav').textContent = toPickup ? 'Navigate to pickup' : nextStop(r) ? 'Navigate to next stop' : 'Navigate to drop-off';
     $('rNav').classList.toggle('hidden', r.status === 'completed');
     $('rRelease').classList.toggle('hidden', !toPickup);
-    const n = NEXT[r.status];
+    const n = nextStop(r) ? { action: 'stopDone', label: 'Reached stop ' + ((r.stop_index || 0) + 1) + ' — continue' } : NEXT[r.status];
     $('rNext').classList.toggle('hidden', !n);
     if (n) $('rNext').textContent = n.label;
   }
@@ -264,11 +272,12 @@
     if (['arriving', 'pickedUp', 'inProgress'].includes(r.status) && watchId == null) startSharing();
   }
   $('rNext').onclick = async () => {
-    const n = NEXT[current.status]; if (!n) return;
+    const n = nextStop(current) ? { action: 'stopDone' } : NEXT[current.status]; if (!n) return;
     const btn = $('rNext'); btn.disabled = true; $('rMsg').className = 'status'; $('rMsg').textContent = 'Updating…';
     try {
       await call('driver-ride-update', { ride_number: current.ride_number, action: n.action });
-      current.status = n.action; renderRide();
+      if (n.action === 'stopDone') current.stop_index = (current.stop_index || 0) + 1; else current.status = n.action;
+      renderRide();
       $('rMsg').className = 'status live'; $('rMsg').textContent = 'Customer updated ✓';
       if (n.action === 'arriving' && watchId == null) startSharing();
       if (n.action === 'completed') { stopSharing('Ride complete. Location sharing stopped.'); }
@@ -289,7 +298,7 @@
           stopSharing();
           alert('This ride was cancelled by the rider.');
           loadList();
-        } else if (mine && mine.status !== current.status) { current.status = mine.status; renderRide(); }
+        } else if (mine && (mine.status !== current.status || (mine.stop_index || 0) !== (current.stop_index || 0))) { current.status = mine.status; current.stop_index = mine.stop_index; renderRide(); }
       } catch (_) {}
     }, 10000);
   }

@@ -1,11 +1,11 @@
 // Price + time for a trip, before the rider pays.
-// POST { pickup: {lat,lng}, dropoff: {lat,lng} }   Header: Bearer <app sign-in token>
+// POST { pickup: {lat,lng}, dropoff: {lat,lng}, stops?: [{label,lat,lng}] (max 3) }   Header: Bearer <app sign-in token>
 // -> { distance_m, duration_s, fares: { economy, comfort, xl } }   (cents)
 //
 // The same maths runs again in create-ride-checkout.js, which is what actually
 // sets the charge — a quote is only a preview.
 
-const { reply, preflight, dbConfigured, userFromRequest, point, quote } = require('./lib/ride-common');
+const { reply, preflight, dbConfigured, userFromRequest, point, quote, parseStops } = require('./lib/ride-common');
 
 exports.handler = async (event) => {
   const pre = preflight(event);
@@ -20,9 +20,11 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
   const pickup = point(body.pickup), dropoff = point(body.dropoff);
   if (!pickup || !dropoff) return reply(400, { error: 'Pickup and destination are required' });
+  const stops = parseStops(body.stops);
+  if (!stops) return reply(400, { error: 'Up to 3 stops, each picked from the suggestions.' });
 
   try {
-    return reply(200, await quote(pickup, dropoff));
+    return reply(200, await quote(pickup, dropoff, stops));
   } catch (e) {
     if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
     console.error('ride-quote failed', e);

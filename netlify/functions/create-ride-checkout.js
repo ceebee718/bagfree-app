@@ -12,7 +12,7 @@
 // Env: APP_STRIPE_SECRET_KEY (+ the ride-common ones)
 
 const Stripe = require('stripe');
-const { reply, preflight, env, dbConfigured, userFromRequest, point, quote } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, userFromRequest, point, quote, parseStops, encodeStops } = require('./lib/ride-common');
 
 const NAMES = { economy: 'Economy', comfort: 'Comfort', xl: 'XL' };
 
@@ -43,9 +43,12 @@ exports.handler = async (event) => {
     return reply(400, { error: 'Pick a pickup and a destination from the suggestions.' });
   }
 
+  const stops = parseStops(body.stops);
+  if (!stops) return reply(400, { error: 'Up to 3 stops, each picked from the suggestions.' });
+
   let q;
   try {
-    q = await quote(from, to);
+    q = await quote(from, to, stops);
   } catch (e) {
     if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
     console.error('create-ride-checkout quote failed', e);
@@ -68,7 +71,7 @@ exports.handler = async (event) => {
           unit_amount: fare,
           product_data: {
             name: `BagFree Ride — ${NAMES[rideType]}`,
-            description: `${pickupLabel} → ${dropoffLabel}`.slice(0, 300),
+            description: `${pickupLabel} → ${dropoffLabel}${stops.length ? ` (+${stops.length} stop${stops.length > 1 ? 's' : ''})` : ''}`.slice(0, 300),
           },
         },
         quantity: 1,
@@ -83,6 +86,7 @@ exports.handler = async (event) => {
         pickup_lat: String(from.lat), pickup_lng: String(from.lng),
         dropoff_lat: String(to.lat), dropoff_lng: String(to.lng),
         distance_m: String(q.distance_m), duration_s: String(q.duration_s),
+        ...(stops.length ? { stops: encodeStops(stops) } : {}),
         source: 'mobile_app',
       },
       payment_intent_data: {

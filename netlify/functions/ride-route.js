@@ -18,12 +18,21 @@ exports.handler = async (event) => {
 
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Invalid JSON' }); }
-  const from = point(body.from), to = point(body.to);
-  if (!from || !to) return reply(400, { error: 'Missing coordinates' });
+  // Either { from, to } or { points: [a, b, ...] } (up to 5, e.g. pickup + stops + destination).
+  let pts;
+  if (Array.isArray(body.points)) {
+    pts = body.points.slice(0, 5).map(point);
+    if (pts.length < 2 || pts.some((p) => !p)) return reply(400, { error: 'Missing coordinates' });
+  } else {
+    const from = point(body.from), to = point(body.to);
+    if (!from || !to) return reply(400, { error: 'Missing coordinates' });
+    pts = [from, to];
+  }
+  const path = pts.map((p) => `${p.lng},${p.lat}`).join(';');
 
   // driving-traffic uses live + typical traffic for the duration; fall back
   // to plain driving if that profile is unavailable for any reason.
-  const url = (profile) => `https://api.mapbox.com/directions/v5/mapbox/${profile}/${from.lng},${from.lat};${to.lng},${to.lat}` +
+  const url = (profile) => `https://api.mapbox.com/directions/v5/mapbox/${profile}/${path}` +
     `?overview=full&geometries=geojson&access_token=${encodeURIComponent(mapbox)}`;
   try {
     let res = await fetch(url('driving-traffic'));
