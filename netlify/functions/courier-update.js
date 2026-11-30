@@ -57,7 +57,7 @@ exports.handler = async (event) => {
   }
 
   const orderNumber = String(body.order_number || '').trim();
-  if (!/^BF-\d+$/.test(orderNumber)) return reply(400, { error: 'Bad order number' });
+  if (!/^BF-[A-Za-z0-9]+$/.test(orderNumber)) return reply(400, { error: 'Bad order number' });
 
   const headers = {
     apikey: SUPABASE_SERVICE_ROLE_KEY,
