@@ -5,6 +5,7 @@
 // notifies the customer (database trigger) and updates their tracking screen.
 
 const { reply, preflight, env, dbConfigured, serviceHeaders, courierForPin } = require('./lib/ride-common');
+const { notifyRide } = require('./lib/push');
 
 // action -> the statuses it may start from
 const FROM = {
@@ -63,6 +64,7 @@ exports.handler = async (event) => {
       if (!res.ok) { console.error('accept failed', await res.text()); return reply(502, { error: 'Could not accept the ride' }); }
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'That ride was already taken or cancelled.' });
+      await notifyRide(rows[0], 'driverAssigned');
       return reply(200, { ok: true, status: 'driverAssigned' });
     }
 
@@ -78,6 +80,7 @@ exports.handler = async (event) => {
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'You can only release a ride before pickup.' });
       await fetch(`${url}/rest/v1/courier_locations?order_number=eq.${rn}`, { method: 'DELETE', headers: serviceHeaders() });
+      await notifyRide({ ...rows[0] }, 'requested');
       return reply(200, { ok: true, status: 'requested' });
     }
 
@@ -92,6 +95,7 @@ exports.handler = async (event) => {
       if (!res.ok) { console.error('status change failed', await res.text()); return reply(502, { error: 'Could not update the ride' }); }
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'The ride is not in the right step for that. Refresh and try again.' });
+      await notifyRide(rows[0], action);
     }
 
     // Position ping (only for this driver's active ride).
