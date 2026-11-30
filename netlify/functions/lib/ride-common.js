@@ -152,15 +152,14 @@ async function quote(from, to) {
 // ---------- rides ----------
 const num = (v) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 
-// Creates the ride for a PAID Stripe Checkout session (once only).
-// Safe to call from both the polling endpoint and the webhook.
-async function ensureRideFromSession(session) {
-  const md = session.metadata || {};
-  if (md.type !== 'ride' || session.payment_status !== 'paid' || !md.user_id) return null;
+// Creates the ride for a PAID payment (once only). [id] is the Checkout
+// session id (cs_...) or the PaymentIntent id (pi_...), [md] the metadata we
+// attached when the payment was created, [amount] what Stripe really charged.
+async function createRideOnce(id, md, amount) {
   const { url } = env();
   const find = async () => {
     const r = await fetch(
-      `${url}/rest/v1/rides?stripe_session_id=eq.${encodeURIComponent(session.id)}&select=id,ride_number,status`,
+      `${url}/rest/v1/rides?stripe_session_id=eq.${encodeURIComponent(id)}&select=id,ride_number,status`,
       { headers: serviceHeaders() });
     const rows = r.ok ? await r.json() : [];
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
@@ -176,8 +175,8 @@ async function ensureRideFromSession(session) {
       pickup: md.pickup,
       dropoff: md.dropoff,
       ride_type: md.ride_type,
-      fare_cents: session.amount_total,            // what Stripe actually charged
-      stripe_session_id: session.id,
+      fare_cents: amount,                          // what Stripe actually charged
+      stripe_session_id: id,
       pickup_lat: num(md.pickup_lat), pickup_lng: num(md.pickup_lng),
       dropoff_lat: num(md.dropoff_lat), dropoff_lng: num(md.dropoff_lng),
       distance_m: num(md.distance_m), duration_s: num(md.duration_s),
@@ -190,6 +189,20 @@ async function ensureRideFromSession(session) {
   ride = await find();            // the other path (webhook/poll) won the race
   if (ride) return ride;
   throw new Error('Could not save the ride: ' + (await res.text()));
+}
+
+// Hosted-page payments (Stripe Checkout).
+async function ensureRideFromSession(session) {
+  const md = session.metadata || {};
+  if (md.type !== 'ride' || session.payment_status !== 'paid' || !md.user_id) return null;
+  return createRideOnce(session.id, md, session.amount_total);
+}
+
+// In-app payments (PaymentIntent + payment sheet).
+async function ensureRideFromPaymentIntent(pi) {
+  const md = pi.metadata || {};
+  if (md.type !== 'ride' || pi.status !== 'succeeded' || !md.user_id || !md.pickup) return null;
+  return createRideOnce(pi.id, md, pi.amount_received || pi.amount);
 }
 
 
@@ -225,10 +238,15 @@ async function cancelAndRefund(rideId, allowed) {
   try {
     const Stripe = require('stripe');
     const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' });
-    const session = await stripe.checkout.sessions.retrieve(ride.stripe_session_id);
-    if (!session.payment_intent) throw new Error('no payment intent on session');
+    // In-app payments store the PaymentIntent id; hosted-page ones a session id.
+    let paymentIntent = ride.stripe_session_id;
+    if (!paymentIntent.startsWith('pi_')) {
+      const session = await stripe.checkout.sessions.retrieve(ride.stripe_session_id);
+      if (!session.payment_intent) throw new Error('no payment intent on session');
+      paymentIntent = session.payment_intent;
+    }
     const refund = await stripe.refunds.create(
-      { payment_intent: session.payment_intent, reason: 'requested_by_customer' },
+      { payment_intent: paymentIntent, reason: 'requested_by_customer' },
       { idempotencyKey: `ride-refund-${ride.id}` });
     await setRefund({ refund_status: 'refunded', refund_id: refund.id, refunded_at: new Date().toISOString() });
     return { ok: true, refunded: true };
@@ -242,5 +260,5 @@ async function cancelAndRefund(rideId, allowed) {
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
   courierForPin, point, drivingRoute, loadPricing, fareCents, quote,
-  ensureRideFromSession, num, RIDER_CANCELLABLE, cancelAndRefund,
+  ensureRideFromSession, ensureRideFromPaymentIntent, num, RIDER_CANCELLABLE, cancelAndRefund,
 };
