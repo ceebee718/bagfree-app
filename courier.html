@@ -81,6 +81,7 @@
       <button id="rNext"></button>
       <div class="status" id="rMsg"></div>
     </div>
+    <button class="ghost hidden" id="rRelease">Release this ride</button>
     <button class="ghost" id="rBack">Back to rides</button>
   </section>
 
@@ -161,7 +162,7 @@
     t.appendChild(b); t.appendChild(f); c.appendChild(t);
     c.appendChild(leg('Pickup', r.pickup)); c.appendChild(leg('Drop-off', r.dropoff));
     const meta = document.createElement('small'); meta.style.color = 'var(--muted)';
-    meta.textContent = [r.ride_type, r.distance_m ? miles(r.distance_m) : null, r.duration_s ? Math.round(r.duration_s / 60) + ' min' : null].filter(Boolean).join(' · ');
+    meta.textContent = [r._away != null ? miles(r._away) + ' to pickup' : null, r.ride_type, r.distance_m ? miles(r.distance_m) : null, r.duration_s ? Math.round(r.duration_s / 60) + ' min' : null].filter(Boolean).join(' · ');
     c.appendChild(meta);
     const btn = document.createElement('button');
     btn.textContent = opts.label; if (opts.ghost) btn.className = 'ghost';
@@ -170,11 +171,40 @@
     return c;
   }
 
+  // ---------- dispatch helpers ----------
+  let myPos = null, seenOpen = null, audioCtx = null;
+  function whereAmI() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        (p) => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; resolve(myPos); },
+        () => resolve(myPos),
+        { maximumAge: 60000, timeout: 4000 });
+    });
+  }
+  function alertNewRide() {
+    try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (_) {}
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.connect(g); g.connect(audioCtx.destination); o.frequency.value = 880; g.gain.value = 0.15;
+      o.start(); o.stop(audioCtx.currentTime + 0.35);
+    } catch (_) {}
+  }
+  document.addEventListener('click', () => { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (_) {} }, { once: true });
+
   async function loadRides() {
     $('rides').innerHTML = '<div class="card">Loading…</div>';
     try {
-      const data = await call('driver-rides', {});
+      const [data] = await Promise.all([call('driver-rides', {}), whereAmI()]);
       courier = data.driver;
+      if (myPos) {
+        data.open.forEach((r) => { r._away = r.pickup_lat != null ? metersBetween(myPos.lat, myPos.lng, r.pickup_lat, r.pickup_lng) : null; });
+        data.open.sort((a, b) => (a._away ?? 1e12) - (b._away ?? 1e12));
+      }
+      const ids = new Set(data.open.map((r) => r.ride_number));
+      if (seenOpen && !data.mine.length && data.open.some((r) => !seenOpen.has(r.ride_number))) alertNewRide();
+      seenOpen = ids;
       $('who').textContent = 'Signed in as ' + courier;
       const box = $('rides'); box.innerHTML = '';
       if (data.mine.length) {
@@ -220,6 +250,7 @@
     $('rNav').href = navUrl(r, toPickup);
     $('rNav').textContent = toPickup ? 'Navigate to pickup' : 'Navigate to drop-off';
     $('rNav').classList.toggle('hidden', r.status === 'completed');
+    $('rRelease').classList.toggle('hidden', !toPickup);
     const n = NEXT[r.status];
     $('rNext').classList.toggle('hidden', !n);
     if (n) $('rNext').textContent = n.label;
@@ -228,7 +259,7 @@
     current = { ...r, kind: 'ride' };
     shareEls = { btn: $('rShareBtn'), status: $('rShareStatus') };
     $('rMsg').textContent = '';
-    renderRide(); show('ride');
+    renderRide(); show('ride'); watchRide();
     // Customers see the car moving once the driver is on the way.
     if (['arriving', 'pickedUp', 'inProgress'].includes(r.status) && watchId == null) startSharing();
   }
@@ -244,8 +275,33 @@
     } catch (e) { $('rMsg').className = 'status err'; $('rMsg').textContent = e.message; }
     btn.disabled = false;
   };
+  // Poll while a ride is open so a rider cancellation shows up.
+  let rideWatch = null;
+  function watchRide() {
+    clearInterval(rideWatch);
+    rideWatch = setInterval(async () => {
+      if ($('ride').classList.contains('hidden') || !current || current.kind !== 'ride') return clearInterval(rideWatch);
+      try {
+        const d = await call('driver-rides', {});
+        const mine = d.mine.find((x) => x.ride_number === current.ride_number);
+        if (!mine && current.status !== 'completed') {
+          clearInterval(rideWatch);
+          stopSharing();
+          alert('This ride was cancelled by the rider.');
+          loadList();
+        } else if (mine && mine.status !== current.status) { current.status = mine.status; renderRide(); }
+      } catch (_) {}
+    }, 10000);
+  }
+  $('rRelease').onclick = async () => {
+    if (!confirm('Release this ride so another driver can take it?')) return;
+    try {
+      await call('driver-ride-update', { ride_number: current.ride_number, action: 'release' });
+      clearInterval(rideWatch); stopSharing(); loadList();
+    } catch (e) { $('rMsg').className = 'status err'; $('rMsg').textContent = e.message; }
+  };
   $('rShareBtn').onclick = () => (watchId == null ? startSharing() : stopSharing());
-  $('rBack').onclick = () => { stopSharing(); loadList(); };
+  $('rBack').onclick = () => { clearInterval(rideWatch); stopSharing(); loadList(); };
 
   async function loadOrders() {
     $('orders').innerHTML = '<div class="card">Loading…</div>';
