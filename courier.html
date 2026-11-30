@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>BagFree Courier</title>
+<style>
+  :root { --bg:#0b1020; --card:#141b33; --gold:#d4af6a; --text:#f3efe6; --muted:#9aa3b8; --ok:#4cc38a; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, system-ui, Segoe UI, Roboto, sans-serif;
+         padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 8px 0 2px; letter-spacing: .5px; }
+  h1 span { color: var(--gold); }
+  p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+  input { width:100%; padding:14px; border-radius:12px; border:1px solid #2a3560; background:#0e1530; color:var(--text); font-size:18px; letter-spacing:4px; text-align:center; }
+  button { width:100%; padding:14px; border:0; border-radius:12px; background:var(--gold); color:#1a1405; font-weight:700; font-size:16px; margin-top:10px; }
+  button.ghost { background:transparent; color:var(--gold); border:1px solid var(--gold); }
+  button:disabled { opacity:.5; }
+  .order { display:block; text-align:left; background:var(--card); color:var(--text); border:1px solid #243059; font-weight:500; margin:0 0 10px; }
+  .order b { color: var(--gold); }
+  .order small { display:block; color:var(--muted); margin-top:4px; }
+  .pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:99px; background:rgba(212,175,106,.15); color:var(--gold); margin-left:6px; }
+  .row { display:flex; gap:10px; } .row button { margin-top:0; }
+  .status { font-size:14px; color:var(--muted); margin-top:10px; min-height:20px; }
+  .live { color: var(--ok); } .err { color: var(--bad); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--ok); margin-right:6px; animation: p 1.4s infinite; }
+  @keyframes p { 50% { opacity:.3; } }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BagFree <span>Courier</span></h1>
+  <p class="sub" id="who">Enter your courier PIN</p>
+
+  <section id="login" class="card">
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN">
+    <button id="loginBtn">Sign in</button>
+    <div class="status err" id="loginErr"></div>
+  </section>
+
+  <section id="list" class="hidden">
+    <div id="orders"></div>
+    <button class="ghost" id="refreshBtn">Refresh orders</button>
+    <button class="ghost" id="signOutBtn">Sign out</button>
+  </section>
+
+  <section id="job" class="hidden">
+    <div class="card">
+      <div><b id="jobNum"></b><span class="pill" id="jobStatus"></span></div>
+      <div id="jobAddr" style="color:var(--muted);margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <button id="shareBtn">Start sharing my location</button>
+      <div class="status" id="shareStatus">Location is not being shared.</div>
+    </div>
+    <div class="card">
+      <div style="color:var(--muted);font-size:14px;margin-bottom:8px">Update the customer</div>
+      <div class="row">
+        <button class="ghost" data-status="pickedUp">Picked up</button>
+        <button class="ghost" data-status="outForDelivery">On my way</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" data-status="arrivedAtDestination">I've arrived</button>
+        <button data-status="delivered">Delivered</button>
+      </div>
+      <div class="status" id="statusMsg"></div>
+    </div>
+    <button class="ghost" id="backBtn">Back to orders</button>
+  </section>
+</main>
+
+<script>
+(function () {
+  const API = '/.netlify/functions/';
+  const $ = (id) => document.getElementById(id);
+  let pin = sessionStorage.getItem('courierPin') || '';
+  let courier = '';
+  let current = null;       // selected order
+  let watchId = null;       // geolocation watch
+  let wakeLock = null;
+  let lastSent = 0, lastLat = null, lastLng = null;
+
+  const show = (name) => ['login','list','job'].forEach((s) => $(s).classList.toggle('hidden', s !== name));
+
+  async function call(fn, payload) {
+    const res = await fetch(API + fn, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ pin, ...payload }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong');
+    return data;
+  }
+
+  async function loadOrders() {
+    $('orders').innerHTML = '<div class="card">Loading…</div>';
+    try {
+      const data = await call('courier-orders', {});
+      courier = data.courier;
+      $('who').textContent = 'Signed in as ' + courier;
+      if (!data.orders.length) { $('orders').innerHTML = '<div class="card">No active orders right now.</div>'; }
+      else {
+        $('orders').innerHTML = '';
+        data.orders.forEach((o) => {
+          const b = document.createElement('button');
+          b.className = 'order';
+          b.innerHTML = '<b></b><span class="pill"></span><small></small>';
+          b.querySelector('b').textContent = o.order_number;
+          b.querySelector('.pill').textContent = o.status;
+          b.querySelector('small').textContent = (o.service_label || '') + ' · ' + (o.delivery_address || o.location_label || '');
+          b.onclick = () => openJob(o);
+          $('orders').appendChild(b);
+        });
+      }
+      show('list');
+    } catch (e) {
+      sessionStorage.removeItem('courierPin'); pin = '';
+      $('loginErr').textContent = e.message; show('login');
+    }
+  }
+
+  function openJob(o) {
+    current = o;
+    $('jobNum').textContent = o.order_number;
+    $('jobStatus').textContent = o.status;
+    $('jobAddr').textContent = o.delivery_address || o.location_label || '';
+    $('statusMsg').textContent = '';
+    show('job');
+  }
+
+  // ---------- location sharing ----------
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+  }
+  function release() { try { wakeLock && wakeLock.release(); } catch (_) {} wakeLock = null; }
+
+  function metersBetween(aLat, aLng, bLat, bLng) {
+    const R = 6371000, r = Math.PI / 180;
+    const dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
+    const x = Math.sin(dLat/2)**2 + Math.cos(aLat*r) * Math.cos(bLat*r) * Math.sin(dLng/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+
+  async function sendPosition(pos) {
+    const { latitude, longitude, heading, speed } = pos.coords;
+    const now = Date.now();
+    const moved = lastLat == null ? Infinity : metersBetween(lastLat, lastLng, latitude, longitude);
+    // At most every 5 s, and only if we moved 10 m — or every 20 s regardless.
+    if (now - lastSent < 5000 || (moved < 10 && now - lastSent < 20000)) return;
+    lastSent = now; lastLat = latitude; lastLng = longitude;
+    try {
+      await call('courier-update', { order_number: current.order_number, latitude, longitude, heading, speed });
+      $('shareStatus').innerHTML = '<span class="dot"></span><span class="live">Sharing live location</span> · ' + new Date().toLocaleTimeString();
+    } catch (e) { $('shareStatus').innerHTML = '<span class="err">' + e.message + '</span>'; }
+  }
+
+  function startSharing() {
+    if (!navigator.geolocation) { $('shareStatus').textContent = 'This device has no location support.'; return; }
+    $('shareBtn').textContent = 'Stop sharing';
+    $('shareStatus').textContent = 'Getting your location…';
+    keepAwake();
+    watchId = navigator.geolocation.watchPosition(sendPosition,
+      (err) => { $('shareStatus').innerHTML = '<span class="err">' + (err.code === 1 ? 'Location permission denied. Allow it in browser settings.' : err.message) + '</span>'; },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  }
+  function stopSharing(msg) {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchId = null; release();
+    $('shareBtn').textContent = 'Start sharing my location';
+    $('shareStatus').textContent = msg || 'Location is not being shared.';
+  }
+
+  $('shareBtn').onclick = () => (watchId == null ? startSharing() : stopSharing());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watchId != null) keepAwake(); });
+
+  // ---------- status buttons ----------
+  document.querySelectorAll('[data-status]').forEach((btn) => {
+    btn.onclick = async () => {
+      const status = btn.getAttribute('data-status');
+      btn.disabled = true; $('statusMsg').className = 'status'; $('statusMsg').textContent = 'Updating…';
+      try {
+        await call('courier-update', { order_number: current.order_number, status });
+        $('jobStatus').textContent = status;
+        $('statusMsg').className = 'status live'; $('statusMsg').textContent = 'Customer updated ✓';
+        if (status === 'delivered') { stopSharing('Delivered. Location sharing stopped.'); }
+        // Start sharing automatically once the courier is on the way.
+        if ((status === 'pickedUp' || status === 'outForDelivery') && watchId == null) startSharing();
+      } catch (e) { $('statusMsg').className = 'status err'; $('statusMsg').textContent = e.message; }
+      btn.disabled = false;
+    };
+  });
+
+  $('loginBtn').onclick = () => { pin = $('pin').value.trim(); if (!pin) return; sessionStorage.setItem('courierPin', pin); $('loginErr').textContent=''; loadOrders(); };
+  $('pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+  $('refreshBtn').onclick = loadOrders;
+  $('backBtn').onclick = () => { stopSharing(); loadOrders(); };
+  $('signOutBtn').onclick = () => { stopSharing(); sessionStorage.removeItem('courierPin'); pin = ''; $('pin').value=''; $('who').textContent='Enter your courier PIN'; show('login'); };
+
+  if (pin) loadOrders(); else show('login');
+})();
+</script>
+</body>
+</html>
