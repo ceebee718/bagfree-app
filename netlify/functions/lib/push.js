@@ -2,21 +2,38 @@
 // (HTTP v1). No dependencies. Does NOTHING (and never throws) when Firebase is
 // not configured, so ride flows keep working before push is set up.
 //
-// Env: APP_FCM_SERVICE_ACCOUNT = the whole Firebase service-account JSON
-//      (Firebase console -> Project settings -> Service accounts -> Generate key)
+// Key: the whole Firebase service-account JSON, stored in the Supabase table
+//      app_secrets as name 'fcm_service_account' (Firebase console -> Project
+//      settings -> Service accounts -> Generate key).
 
 const crypto = require('crypto');
 const { env, serviceHeaders } = require('./ride-common');
 
 let cached = { token: null, exp: 0 };
 
-function account() {
-  const raw = process.env.APP_FCM_SERVICE_ACCOUNT;
-  if (!raw) return null;
+let acct = { value: undefined, at: 0 };
+
+// The Firebase key is too big for Netlify's 4KB environment limit, so it is
+// kept in the Supabase table app_secrets (name = 'fcm_service_account').
+// APP_FCM_SERVICE_ACCOUNT still works if it ever fits.
+async function account() {
+  if (acct.value !== undefined && Date.now() - acct.at < 5 * 60 * 1000) return acct.value;
+  let raw = process.env.APP_FCM_SERVICE_ACCOUNT;
+  if (!raw) {
+    try {
+      const { url } = env();
+      const r = await fetch(`${url}/rest/v1/app_secrets?name=eq.fcm_service_account&select=value`, { headers: serviceHeaders() });
+      const rows = r.ok ? await r.json() : [];
+      raw = rows[0] && rows[0].value;
+    } catch { raw = null; }
+  }
+  let a = null;
   try {
-    const a = JSON.parse(raw);
-    return a.client_email && a.private_key && a.project_id ? a : null;
-  } catch { return null; }
+    const j = raw ? JSON.parse(raw) : null;
+    a = j && j.client_email && j.private_key && j.project_id ? j : null;
+  } catch { a = null; }
+  acct = { value: a, at: Date.now() };
+  return a;
 }
 
 const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
@@ -43,7 +60,7 @@ async function accessToken(a) {
 // data values must be strings.
 async function sendPush(userId, { title, body, data }) {
   try {
-    const a = account();
+    const a = await account();
     const { url } = env();
     if (!a || !url || !userId) return { sent: 0 };
     const r = await fetch(`${url}/rest/v1/device_tokens?user_id=eq.${encodeURIComponent(userId)}&select=token`,
