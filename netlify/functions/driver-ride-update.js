@@ -1,10 +1,10 @@
 // Driver page: accept a ride, move it along, and report the driver's position.
-// POST { pin, ride_number, action?, latitude?, longitude?, heading?, speed? }
+// POST { pin | Bearer sign-in, ride_number, action?, latitude?, longitude?, heading?, speed? }
 //   action: accept | arriving | pickedUp | inProgress | completed | release
 // Only the driver who accepted a ride can change it. Each status change
 // notifies the customer (database trigger) and updates their tracking screen.
 
-const { reply, preflight, env, dbConfigured, serviceHeaders, courierForPin } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest } = require('./lib/ride-common');
 const { notifyRide } = require('./lib/push');
 
 // action -> the statuses it may start from
@@ -20,15 +20,15 @@ exports.handler = async (event) => {
   const pre = preflight(event);
   if (pre) return pre;
   if (event.httpMethod !== 'POST') return reply(405, { error: 'Method not allowed' });
-  if (!dbConfigured() || !process.env.COURIER_PINS) return reply(500, { error: 'Driver tools are not configured on the server.' });
+  if (!dbConfigured()) return reply(500, { error: 'Driver tools are not configured on the server.' });
 
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch { return reply(400, { error: 'Bad request' }); }
 
-  const driver = courierForPin(body.pin);
+  const driver = await driverFromRequest(event, body);
   if (!driver) {
     await new Promise((r) => setTimeout(r, 800));
-    return reply(401, { error: 'Wrong PIN' });
+    return reply(401, { error: body.pin ? 'Wrong PIN' : 'This account is not set up as a driver.' });
   }
 
   const rideNumber = String(body.ride_number || '').trim();

@@ -184,6 +184,7 @@ async function createRideOnce(id, md, amount) {
   });
   if (res.ok) {
     const rows = await res.json();
+    await notifyDriversNewRide(rows[0]);
     return rows[0];
   }
   ride = await find();            // the other path (webhook/poll) won the race
@@ -205,6 +206,36 @@ async function ensureRideFromPaymentIntent(pi) {
   return createRideOnce(pi.id, md, pi.amount_received || pi.amount);
 }
 
+
+// ---------- drivers ----------
+// A driver is identified either by the courier-page PIN or by the app sign-in
+// (an account linked to an active row in the drivers table).
+// -> driver name, or null.
+async function driverFromRequest(event, body) {
+  if (body && body.pin) return courierForPin(body.pin);
+  const user = await userFromRequest(event);
+  if (!user) return null;
+  const { url } = env();
+  const r = await fetch(`${url}/rest/v1/drivers?user_id=eq.${user.id}&active=eq.true&select=name&limit=1`, { headers: serviceHeaders() });
+  const rows = r.ok ? await r.json() : [];
+  return rows[0] ? rows[0].name : null;
+}
+
+// Tells on-duty drivers a new ride is waiting (never throws).
+async function notifyDriversNewRide(ride) {
+  try {
+    const { url } = env();
+    const r = await fetch(`${url}/rest/v1/drivers?on_duty=eq.true&active=eq.true&user_id=not.is.null&select=user_id`, { headers: serviceHeaders() });
+    const rows = r.ok ? await r.json() : [];
+    const { sendPush } = require('./push'); // lazy: push.js requires this file
+    const fare = Number.isFinite(ride.fare_cents) ? ` · $${(ride.fare_cents / 100).toFixed(2)}` : '';
+    await Promise.all(rows.map((d) => sendPush(d.user_id, {
+      title: 'New ride request',
+      body: `${(ride.pickup || 'Pickup').split(',')[0]}${fare}`,
+      data: { type: 'driver_ride', ride_number: ride.ride_number },
+    })));
+  } catch (e) { console.error('notifyDriversNewRide', e.message); }
+}
 
 // ---------- cancelling + refunds ----------
 const RIDER_CANCELLABLE = ['requested', 'driverAssigned', 'arriving'];
@@ -259,6 +290,6 @@ async function cancelAndRefund(rideId, allowed) {
 
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
-  courierForPin, point, drivingRoute, loadPricing, fareCents, quote,
+  courierForPin, driverFromRequest, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
   ensureRideFromSession, ensureRideFromPaymentIntent, num, RIDER_CANCELLABLE, cancelAndRefund,
 };
