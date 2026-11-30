@@ -192,8 +192,55 @@ async function ensureRideFromSession(session) {
   throw new Error('Could not save the ride: ' + (await res.text()));
 }
 
+
+// ---------- cancelling + refunds ----------
+const RIDER_CANCELLABLE = ['requested', 'driverAssigned', 'arriving'];
+
+// Cancels a ride (only if it is still in one of [allowed] statuses) and refunds
+// the Stripe payment in full. The status change happens first and atomically,
+// so a ride can never be cancelled twice or refunded twice.
+// -> { ok: false, reason: 'not_cancellable' } | { ok: true, refunded: bool }
+async function cancelAndRefund(rideId, allowed) {
+  const { url, stripe: stripeKey } = env();
+  const json = { 'Content-Type': 'application/json' };
+  const res = await fetch(
+    `${url}/rest/v1/rides?id=eq.${encodeURIComponent(rideId)}&status=in.(${allowed.join(',')})`, {
+      method: 'PATCH',
+      headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
+      body: JSON.stringify({ status: 'cancelled', refund_status: 'pending' }),
+    });
+  if (!res.ok) throw new Error('Could not cancel the ride: ' + (await res.text()));
+  const rows = await res.json();
+  if (!rows.length) return { ok: false, reason: 'not_cancellable' };
+  const ride = rows[0];
+
+  const setRefund = (patch) => fetch(`${url}/rest/v1/rides?id=eq.${encodeURIComponent(rideId)}`, {
+    method: 'PATCH', headers: serviceHeaders(json), body: JSON.stringify(patch),
+  });
+
+  if (!ride.stripe_session_id || !stripeKey) {
+    await setRefund({ refund_status: 'none' });
+    return { ok: true, refunded: false };
+  }
+  try {
+    const Stripe = require('stripe');
+    const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' });
+    const session = await stripe.checkout.sessions.retrieve(ride.stripe_session_id);
+    if (!session.payment_intent) throw new Error('no payment intent on session');
+    const refund = await stripe.refunds.create(
+      { payment_intent: session.payment_intent, reason: 'requested_by_customer' },
+      { idempotencyKey: `ride-refund-${ride.id}` });
+    await setRefund({ refund_status: 'refunded', refund_id: refund.id, refunded_at: new Date().toISOString() });
+    return { ok: true, refunded: true };
+  } catch (e) {
+    console.error('REFUND FAILED for ride', ride.ride_number, e);
+    await setRefund({ refund_status: 'failed' });     // shows up in the rides table for you to fix by hand
+    return { ok: true, refunded: false, refundFailed: true };
+  }
+}
+
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
   courierForPin, point, drivingRoute, loadPricing, fareCents, quote,
-  ensureRideFromSession, num,
+  ensureRideFromSession, num, RIDER_CANCELLABLE, cancelAndRefund,
 };

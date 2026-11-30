@@ -1,6 +1,6 @@
 // Driver page: accept a ride, move it along, and report the driver's position.
 // POST { pin, ride_number, action?, latitude?, longitude?, heading?, speed? }
-//   action: accept | arriving | pickedUp | inProgress | completed
+//   action: accept | arriving | pickedUp | inProgress | completed | release
 // Only the driver who accepted a ride can change it. Each status change
 // notifies the customer (database trigger) and updates their tracking screen.
 
@@ -64,6 +64,21 @@ exports.handler = async (event) => {
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'That ride was already taken or cancelled.' });
       return reply(200, { ok: true, status: 'driverAssigned' });
+    }
+
+    if (action === 'release') {
+      // The driver can't make it: put the ride back in the queue for others.
+      const res = await fetch(
+        `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.(driverAssigned,arriving)`, {
+          method: 'PATCH',
+          headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
+          body: JSON.stringify({ status: 'requested', driver_name: null, driver_vehicle: null, driver_plate: null, driver_phone: null }),
+        });
+      if (!res.ok) { console.error('release failed', await res.text()); return reply(502, { error: 'Could not release the ride' }); }
+      const rows = await res.json();
+      if (!rows.length) return reply(409, { error: 'You can only release a ride before pickup.' });
+      await fetch(`${url}/rest/v1/courier_locations?order_number=eq.${rn}`, { method: 'DELETE', headers: serviceHeaders() });
+      return reply(200, { ok: true, status: 'requested' });
     }
 
     if (action !== undefined) {

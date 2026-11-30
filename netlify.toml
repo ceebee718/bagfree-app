@@ -45,6 +45,9 @@
 [functions]
   node_bundler = "esbuild"
 
+[functions."ride-expire"]
+  schedule = "*/5 * * * *"
+
 
 
 [[redirects]]
