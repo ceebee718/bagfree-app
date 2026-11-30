@@ -21,10 +21,13 @@ exports.handler = async (event) => {
   const from = point(body.from), to = point(body.to);
   if (!from || !to) return reply(400, { error: 'Missing coordinates' });
 
-  const u = `https://api.mapbox.com/directions/v5/mapbox/driving/${from.lng},${from.lat};${to.lng},${to.lat}` +
+  // driving-traffic uses live + typical traffic for the duration; fall back
+  // to plain driving if that profile is unavailable for any reason.
+  const url = (profile) => `https://api.mapbox.com/directions/v5/mapbox/${profile}/${from.lng},${from.lat};${to.lng},${to.lat}` +
     `?overview=full&geometries=geojson&access_token=${encodeURIComponent(mapbox)}`;
   try {
-    const res = await fetch(u);
+    let res = await fetch(url('driving-traffic'));
+    if (!res.ok) res = await fetch(url('driving'));
     if (!res.ok) return reply(502, { error: 'Routing failed' });
     const j = await res.json();
     const r = j && j.routes && j.routes[0];
