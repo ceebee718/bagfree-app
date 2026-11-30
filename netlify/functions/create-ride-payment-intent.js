@@ -6,12 +6,33 @@
 //
 // POST { ride_type, pickup: {label,lat,lng}, dropoff: {label,lat,lng} }
 // Header: Authorization: Bearer <app sign-in token>
-// -> { client_secret, payment_intent_id, publishable_key, fare_cents, distance_m, duration_s }
+// -> { customer_id?, ephemeral_key? (saved cards), client_secret, payment_intent_id, publishable_key, fare_cents, distance_m, duration_s }
 //
 // Env: APP_STRIPE_SECRET_KEY, APP_STRIPE_PUBLISHABLE_KEY (pk_live_... / pk_test_...)
 
 const Stripe = require('stripe');
-const { reply, preflight, env, dbConfigured, userFromRequest, point, quote } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, quote } = require('./lib/ride-common');
+
+// The rider's Stripe customer (so the payment sheet can remember their cards).
+// Best-effort: if anything fails the ride can still be paid with a new card.
+async function customerFor(stripe, user) {
+  const { url } = env();
+  const read = async () => {
+    const r = await fetch(`${url}/rest/v1/stripe_customers?user_id=eq.${user.id}&select=customer_id`, { headers: serviceHeaders() });
+    const rows = r.ok ? await r.json() : [];
+    return rows[0] ? rows[0].customer_id : null;
+  };
+  let id = await read();
+  if (id) return id;
+  const c = await stripe.customers.create({ ...(user.email ? { email: user.email } : {}), metadata: { user_id: user.id } });
+  // Two taps at once: the first row wins, everyone uses that one.
+  await fetch(`${url}/rest/v1/stripe_customers?on_conflict=user_id`, {
+    method: 'POST',
+    headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' }),
+    body: JSON.stringify({ user_id: user.id, customer_id: c.id }),
+  });
+  return (await read()) || c.id;
+}
 
 const NAMES = { economy: 'Economy', comfort: 'Comfort', xl: 'XL' };
 
@@ -55,9 +76,20 @@ exports.handler = async (event) => {
   if (!Number.isInteger(fare) || fare < 50) return reply(500, { error: 'Pricing is not set up for this ride type' });
 
   const stripe = new Stripe(stripeSecret, { apiVersion: '2024-06-20' });
+  let customer = null, ephemeralKey = null;
+  try {
+    customer = await customerFor(stripe, user);
+    const key = await stripe.ephemeralKeys.create({ customer }, { apiVersion: '2024-06-20' });
+    ephemeralKey = key.secret;
+  } catch (e) {
+    // Saved cards are a nicety; never block a booking over them.
+    console.error('saved-card setup skipped:', e.message);
+    customer = null; ephemeralKey = null;
+  }
   try {
     const pi = await stripe.paymentIntents.create({
       amount: fare,
+      ...(customer ? { customer } : {}),
       currency: 'usd',
       automatic_payment_methods: { enabled: true },
       ...(user.email ? { receipt_email: user.email } : {}),
@@ -80,6 +112,7 @@ exports.handler = async (event) => {
       client_secret: pi.client_secret,
       payment_intent_id: pi.id,
       publishable_key: publishable,
+      ...(customer && ephemeralKey ? { customer_id: customer, ephemeral_key: ephemeralKey } : {}),
       fare_cents: fare, distance_m: q.distance_m, duration_s: q.duration_s,
     });
   } catch (err) {
