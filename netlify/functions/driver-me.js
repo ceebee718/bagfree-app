@@ -56,6 +56,8 @@ exports.handler = async (event) => {
     });
     const rows = r.ok ? await r.json() : [];
     if (!rows[0]) return reply(200, { is_driver: false });
+    // Off duty: stop appearing on riders' maps right away.
+    if (!body.on_duty) await fetch(`${url}/rest/v1/driver_presence?driver_name=eq.${encodeURIComponent(rows[0].name)}`, { method: 'DELETE', headers: serviceHeaders() });
     return reply(200, shape(rows[0]));
   }
 
