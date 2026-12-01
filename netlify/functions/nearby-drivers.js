@@ -1,5 +1,5 @@
 // Rider app: which cars are close to a pickup point, so the rider can decide to book.
-// POST { lat, lng } -> { count, nearest_min, cars: [{ lat, lng }] }
+// POST { lat, lng } -> { count, nearest_min, cars: [{ lat, lng }], drivers: [{ eta_min, vehicle }] }  (drivers soonest first)
 // Privacy: no names or ids; positions are rounded to ~100 m; only on-duty drivers who are not already
 // on a ride and who reported in the last 2 minutes; within ~8 km.
 // Header: Authorization: Bearer <app sign-in token>
@@ -32,27 +32,32 @@ exports.handler = async (event) => {
   const since = new Date(Date.now() - FRESH_MS).toISOString();
   const [presence, onDuty, busy] = await Promise.all([
     get(`driver_presence?updated_at=gte.${encodeURIComponent(since)}&select=driver_name,lat,lng&limit=300`),
-    get('drivers?on_duty=eq.true&active=eq.true&select=name&limit=300'),
+    get('drivers?on_duty=eq.true&active=eq.true&select=name,vehicle&limit=300'),
     get('rides?status=in.(driverAssigned,arriving,pickedUp,inProgress)&select=driver_name&limit=300'),
   ]);
   const ok = new Set(onDuty.map((d) => d.name));
+  const carOf = new Map(onDuty.map((d) => [d.name, d.vehicle || '']));
   const taken = new Set(busy.map((r) => r.driver_name));
   const near = presence
     .filter((p) => ok.has(p.driver_name) && !taken.has(p.driver_name))
-    .map((p) => ({ lat: p.lat, lng: p.lng, d: km(here, { lat: p.lat, lng: p.lng }) }))
+    .map((p) => ({ lat: p.lat, lng: p.lng, vehicle: carOf.get(p.driver_name) || '', d: km(here, { lat: p.lat, lng: p.lng }) }))
     .filter((p) => p.d <= RADIUS_KM)
     .sort((a, b) => a.d - b.d)
+    .map((p) => ({ ...p, eta: Math.max(1, Math.ceil(((p.d * 1.35) / 30) * 60)) }))
+    .sort((a, b) => a.eta - b.eta || a.d - b.d)
     .slice(0, 8);
 
   let nearestMin = null;
   if (near.length) {
     // Rough estimate first (city speeds + winding roads), refined with a real route for the closest car.
-    nearestMin = Math.max(1, Math.ceil(((near[0].d * 1.35) / 30) * 60));
+    nearestMin = near[0].eta;
     try {
       const r = await drivingRoute({ lat: near[0].lat, lng: near[0].lng }, here, []);
       nearestMin = Math.max(1, Math.ceil(r.duration_s / 60));
+      near[0].eta = nearestMin;
     } catch {}
   }
   const round = (x) => Math.round(x * 1000) / 1000;
-  return reply(200, { count: near.length, nearest_min: nearestMin, cars: near.map((p) => ({ lat: round(p.lat), lng: round(p.lng) })) });
+  return reply(200, { count: near.length, nearest_min: nearestMin, cars: near.map((p) => ({ lat: round(p.lat), lng: round(p.lng) })),
+    drivers: near.slice(0, 5).map((p) => ({ eta_min: p.eta, vehicle: p.vehicle })) });
 };
