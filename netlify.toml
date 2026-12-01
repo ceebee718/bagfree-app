@@ -48,6 +48,9 @@
 [functions."ride-expire"]
   schedule = "*/5 * * * *"
 
+[functions."ride-release"]
+  schedule = "*/5 * * * *"
+
 
 
 [[redirects]]

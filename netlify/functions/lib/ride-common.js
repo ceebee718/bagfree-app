@@ -106,6 +106,23 @@ function point(p) {
 // ---------- routing + fares ----------
 const MAX_TRIP_MILES = 120;
 
+// ---------- reserved (scheduled) rides ----------
+const SCHEDULE_MIN_MINUTES = 30;       // earliest pickup that can be reserved
+const SCHEDULE_MAX_HOURS = 24;         // furthest ahead
+const RELEASE_LEAD_MINUTES = 45;       // drivers see a reserved ride this long before pickup
+const waitMinutes = () => Math.max(2, Number(process.env.APP_RIDE_WAIT_MINUTES) || 10);
+
+// body.scheduled_for (ISO text) -> { date } | { date: null } for "now" | { error }
+function parseSchedule(raw) {
+  if (raw === undefined || raw === null || raw === '') return { date: null };
+  const d = new Date(String(raw));
+  if (isNaN(d.getTime())) return { error: 'That pickup time is not valid.' };
+  const mins = (d.getTime() - Date.now()) / 60000;
+  if (mins < SCHEDULE_MIN_MINUTES) return { error: `Reserve at least ${SCHEDULE_MIN_MINUTES} minutes ahead, or request a ride now.` };
+  if (mins > SCHEDULE_MAX_HOURS * 60) return { error: `You can reserve up to ${SCHEDULE_MAX_HOURS} hours ahead.` };
+  return { date: d };
+}
+
 // Max extra stops between pickup and destination.
 const MAX_STOPS = 3;
 
@@ -190,6 +207,18 @@ const num = (v) => (v !== undefined && v !== null && v !== '' && Number.isFinite
 // Creates the ride for a PAID payment (once only). [id] is the Checkout
 // session id (cs_...) or the PaymentIntent id (pi_...), [md] the metadata we
 // attached when the payment was created, [amount] what Stripe really charged.
+// status / scheduled_for / expire_at for a new ride. Immediate rides wait for a driver the usual
+// few minutes; a reserved ride starts as 'scheduled' (hidden from drivers) unless pickup is close,
+// and if nobody has taken it 10 minutes before pickup it is cancelled and refunded.
+function scheduleFields(scheduledFor) {
+  const now = Date.now(), wait = waitMinutes() * 60000;
+  const t = scheduledFor ? new Date(scheduledFor).getTime() : NaN;
+  if (!Number.isFinite(t) || t <= now) return { status: 'requested', expire_at: new Date(now + wait).toISOString() };
+  const status = (t - now) / 60000 > RELEASE_LEAD_MINUTES ? 'scheduled' : 'requested';
+  const expire = Math.max(now + wait, t - 10 * 60000);
+  return { status, scheduled_for: new Date(t).toISOString(), expire_at: new Date(expire).toISOString() };
+}
+
 async function createRideOnce(id, md, amount) {
   const { url } = env();
   const find = async () => {
@@ -206,6 +235,7 @@ async function createRideOnce(id, md, amount) {
     method: 'POST',
     headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
     body: JSON.stringify({
+      ...scheduleFields(md.scheduled_for),
       user_id: md.user_id,
       pickup: md.pickup,
       dropoff: md.dropoff,
@@ -220,7 +250,8 @@ async function createRideOnce(id, md, amount) {
   });
   if (res.ok) {
     const rows = await res.json();
-    await notifyDriversNewRide(rows[0]);
+    // A reserved ride stays hidden from drivers until ride-release dispatches it.
+    if (rows[0].status === 'requested') await notifyDriversNewRide(rows[0]);
     return rows[0];
   }
   ride = await find();            // the other path (webhook/poll) won the race
@@ -265,16 +296,17 @@ async function notifyDriversNewRide(ride) {
     const rows = r.ok ? await r.json() : [];
     const { sendPush } = require('./push'); // lazy: push.js requires this file
     const fare = Number.isFinite(ride.fare_cents) ? ` · $${(ride.fare_cents / 100).toFixed(2)}` : '';
+    const when = ride.scheduled_for ? ` · pickup ${new Date(ride.scheduled_for).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}` : '';
     await Promise.all(rows.map((d) => sendPush(d.user_id, {
       title: 'New ride request',
-      body: `${(ride.pickup || 'Pickup').split(',')[0]}${fare}`,
+      body: `${(ride.pickup || 'Pickup').split(',')[0]}${fare}${when}`,
       data: { type: 'driver_ride', ride_number: ride.ride_number },
     })));
   } catch (e) { console.error('notifyDriversNewRide', e.message); }
 }
 
 // ---------- cancelling + refunds ----------
-const RIDER_CANCELLABLE = ['requested', 'driverAssigned', 'arriving'];
+const RIDER_CANCELLABLE = ['scheduled', 'requested', 'driverAssigned', 'arriving'];
 
 // Cancels a ride (only if it is still in one of [allowed] statuses) and refunds
 // the Stripe payment in full. The status change happens first and atomically,
@@ -326,6 +358,7 @@ async function cancelAndRefund(rideId, allowed) {
 
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
-  courierForPin, driverFromRequest, parseStops, encodeStops, decodeStops, MAX_STOPS, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
+  courierForPin, driverFromRequest, parseStops, encodeStops, decodeStops, MAX_STOPS,
+  parseSchedule, scheduleFields, waitMinutes, RELEASE_LEAD_MINUTES, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
   ensureRideFromSession, ensureRideFromPaymentIntent, num, RIDER_CANCELLABLE, cancelAndRefund,
 };

@@ -12,7 +12,7 @@
 // Env: APP_STRIPE_SECRET_KEY (+ the ride-common ones)
 
 const Stripe = require('stripe');
-const { reply, preflight, env, dbConfigured, userFromRequest, point, quote, parseStops, encodeStops } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, userFromRequest, point, quote, parseStops, encodeStops, parseSchedule } = require('./lib/ride-common');
 
 const NAMES = { economy: 'Economy', comfort: 'Comfort', xl: 'XL' };
 
@@ -45,6 +45,9 @@ exports.handler = async (event) => {
 
   const stops = parseStops(body.stops);
   if (!stops) return reply(400, { error: 'Up to 3 stops, each picked from the suggestions.' });
+
+  const sched = parseSchedule(body.scheduled_for);
+  if (sched.error) return reply(400, { error: sched.error });
 
   let q;
   try {
@@ -87,6 +90,7 @@ exports.handler = async (event) => {
         dropoff_lat: String(to.lat), dropoff_lng: String(to.lng),
         distance_m: String(q.distance_m), duration_s: String(q.duration_s),
         ...(stops.length ? { stops: encodeStops(stops) } : {}),
+        ...(sched.date ? { scheduled_for: sched.date.toISOString() } : {}),
         source: 'mobile_app',
       },
       payment_intent_data: {
