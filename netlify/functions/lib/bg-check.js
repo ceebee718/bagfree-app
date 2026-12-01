@@ -36,10 +36,10 @@ async function startCheck(app) {
   return { status: 'invited', invitation_url: inv.invitation_url || null };
 }
 
-// Completed rides after which the fee is refunded to the driver's card (APP_BG_REFUND_RIDES, default 15).
+// Completed rides after which the fee is refunded to the driver's card (APP_BG_REFUND_RIDES, default 10).
 function refundRides() {
   const n = Math.round(Number(process.env.APP_BG_REFUND_RIDES));
-  return Number.isFinite(n) && n >= 1 && n <= 500 ? n : 15;
+  return Number.isFinite(n) && n >= 1 && n <= 500 ? n : 10;
 }
 
 // Called after a ride completes. Once the driver has finished [refundRides()] paid rides for other
