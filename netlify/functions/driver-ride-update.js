@@ -144,6 +144,7 @@ exports.handler = async (event) => {
       if (action === 'completed') {
         await require('./lib/points').awardRidePoints(rows[0]);
         await require('./lib/bg-check').maybeRefundFee(rows[0]);
+        await require('./lib/payouts').onRideCompleted(rows[0]);
       }
     }
 
