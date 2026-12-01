@@ -42,7 +42,7 @@ exports.handler = async (event) => {
     return rows[0] || null;
   };
   const shape = (a) => a
-    ? { status: a.status, note: a.admin_note || null, bg_status: a.bg_status || 'not_started', bg_fee_cents: a.bg_status === 'fee_due' ? (a.bg_fee_cents || null) : null, bg_url: ['invited'].includes(a.bg_status) ? (a.bg_invitation_url || null) : null, full_name: a.full_name, phone: a.phone, city: a.city || '', vehicle: a.vehicle, plate: a.plate }
+    ? { status: a.status, note: a.admin_note || null, bg_status: a.bg_status || 'not_started', bg_fee_cents: a.bg_status === 'fee_due' ? (a.bg_fee_cents || null) : null, bg_refund_rides: require('./lib/bg-check').refundRides(), bg_url: ['invited'].includes(a.bg_status) ? (a.bg_invitation_url || null) : null, full_name: a.full_name, phone: a.phone, city: a.city || '', vehicle: a.vehicle, plate: a.plate }
     : { status: 'none' };
 
   if (body.apply && typeof body.apply === 'object') {

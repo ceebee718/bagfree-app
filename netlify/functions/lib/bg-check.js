@@ -4,12 +4,12 @@ const checkr = require('./checkr');
 const { sendPush } = require('./push');
 
 // What BagFree charges an approved applicant for the check, in cents (APP_BG_FEE_CENTS; 0 = free).
-// Default $54.99 = Checkr's Essential Criminal package.
+// Default $89.99 = Checkr's Complete Criminal package.
 function feeCents() {
   const v = process.env.APP_BG_FEE_CENTS;
-  if (v === undefined || v === '') return 5499;
+  if (v === undefined || v === '') return 8999;
   const n = Math.round(Number(v));
-  return Number.isFinite(n) && n >= 0 && n <= 20000 ? n : 5499;
+  return Number.isFinite(n) && n >= 0 && n <= 20000 ? n : 8999;
 }
 
 // Creates the Checkr candidate + invitation for application [app] (a driver_applications row).
@@ -36,4 +36,52 @@ async function startCheck(app) {
   return { status: 'invited', invitation_url: inv.invitation_url || null };
 }
 
-module.exports = { feeCents, startCheck };
+// Completed rides after which the fee is refunded to the driver's card (APP_BG_REFUND_RIDES, default 15).
+function refundRides() {
+  const n = Math.round(Number(process.env.APP_BG_REFUND_RIDES));
+  return Number.isFinite(n) && n >= 1 && n <= 500 ? n : 15;
+}
+
+// Called after a ride completes. Once the driver has finished [refundRides()] paid rides for other
+// people, the background check fee goes back to the card it was paid with (once only).
+async function maybeRefundFee(ride) {
+  try {
+    if (!ride || !ride.driver_name) return;
+    const { url, stripe: stripeKey } = env();
+    if (!stripeKey) return;
+    const dr = await fetch(`${url}/rest/v1/drivers?name=eq.${encodeURIComponent(ride.driver_name)}&user_id=not.is.null&select=user_id&limit=1`, { headers: serviceHeaders() });
+    const driverUid = dr.ok ? ((await dr.json())[0] || {}).user_id : null;
+    if (!driverUid) return;
+    const ar = await fetch(`${url}/rest/v1/driver_applications?user_id=eq.${driverUid}&status=eq.approved&bg_fee_payment_intent=not.is.null&bg_fee_refunded_at=is.null&select=id,bg_fee_cents,bg_fee_payment_intent&limit=1`, { headers: serviceHeaders() });
+    const app = ar.ok ? (await ar.json())[0] : null;
+    if (!app) return;
+    // Only rides for other people count (a driver cannot ride with themselves to earn it back).
+    const cr = await fetch(`${url}/rest/v1/rides?driver_name=eq.${encodeURIComponent(ride.driver_name)}&status=eq.completed&user_id=neq.${driverUid}&select=id&limit=${refundRides()}`, { headers: serviceHeaders() });
+    const done = cr.ok ? (await cr.json()).length : 0;
+    if (done < refundRides()) return;
+    // Claim first so two rides finishing together refund only once.
+    const claim = await fetch(`${url}/rest/v1/driver_applications?id=eq.${app.id}&bg_fee_refunded_at=is.null`, {
+      method: 'PATCH', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+      body: JSON.stringify({ bg_fee_refunded_at: new Date().toISOString() }),
+    });
+    if (!claim.ok || !(await claim.json())[0]) return;
+    try {
+      const Stripe = require('stripe');
+      const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' });
+      await stripe.refunds.create(
+        { payment_intent: app.bg_fee_payment_intent, amount: app.bg_fee_cents, metadata: { type: 'driver_bg_fee_refund', application_id: app.id } },
+        { idempotencyKey: `bgfee-refund-${app.id}` });
+    } catch (e) {
+      // Let the next completed ride try again.
+      await fetch(`${url}/rest/v1/driver_applications?id=eq.${app.id}`, {
+        method: 'PATCH', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+        body: JSON.stringify({ bg_fee_refunded_at: null }),
+      });
+      console.error('bg fee refund failed', e.message);
+      return;
+    }
+    await sendPush(driverUid, { title: 'Your background check fee is refunded', body: `Thanks for completing ${refundRides()} rides. $${(app.bg_fee_cents / 100).toFixed(2)} is going back to your card.`, data: { type: 'driver_decision' } });
+  } catch (e) { console.error('maybeRefundFee failed', e); }
+}
+
+module.exports = { feeCents, refundRides, startCheck, maybeRefundFee };

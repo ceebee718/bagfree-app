@@ -56,7 +56,7 @@ exports.handler = async (event) => {
         const up = await fetch(`${url}/rest/v1/driver_applications?id=eq.${encodeURIComponent(session.metadata.application_id)}&bg_status=eq.fee_due`, {
           method: 'PATCH',
           headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-          body: JSON.stringify({ bg_status: 'fee_paid', bg_fee_paid_at: new Date().toISOString(), bg_updated_at: new Date().toISOString() }),
+          body: JSON.stringify({ bg_status: 'fee_paid', bg_fee_payment_intent: typeof session.payment_intent === 'string' ? session.payment_intent : null, bg_fee_paid_at: new Date().toISOString(), bg_updated_at: new Date().toISOString() }),
         });
         const app = up.ok ? (await up.json())[0] : null;
         if (!up.ok) throw new Error('could not record fee ' + up.status);
