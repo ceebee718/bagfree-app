@@ -272,7 +272,7 @@ async function createRideOnce(id, md, amount) {
   if (res.ok) {
     const rows = await res.json();
     // A reserved ride stays hidden from drivers until ride-release dispatches it.
-    if (rows[0].status === 'requested') await notifyDriversNewRide(rows[0]);
+    if (rows[0].status === 'requested') await require('./dispatch').offerNext(rows[0]);
     return rows[0];
   }
   ride = await find();            // the other path (webhook/poll) won the race

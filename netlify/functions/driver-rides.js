@@ -1,6 +1,7 @@
 // Driver page: rides waiting for a driver, and this driver's active ride.
 // POST { pin } or Authorization: Bearer <app sign-in>  -> { driver, open: [...], mine: [...] }
 
+const dispatch = require('./lib/dispatch');
 const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest } = require('./lib/ride-common');
 
 const COLS = 'ride_number,status,pickup,dropoff,ride_type,fare_cents,distance_m,duration_s,' +
@@ -28,8 +29,10 @@ exports.handler = async (event) => {
     return res.json();
   };
   try {
+    await dispatch.advanceExpired().catch((e) => console.error('advanceExpired', e.message));
+    const me = encodeURIComponent(driver);
     const [open, mine] = await Promise.all([
-      get(`status=eq.requested&select=${COLS}&order=created_at.asc&limit=30`),
+      get(`status=eq.requested&or=(offer_all.eq.true,offered_to.eq.${me},and(offered_to.is.null,offer_tried.eq.{}))&select=${COLS}&order=created_at.asc&limit=30`),
       get(`driver_name=eq.${encodeURIComponent(driver)}&status=in.(driverAssigned,arriving,pickedUp,inProgress)` +
           `&select=${COLS}&order=created_at.asc&limit=5`),
     ]);

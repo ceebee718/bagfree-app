@@ -24,7 +24,7 @@ exports.handler = async () => {
       const rows = up.ok ? await up.json() : [];
       if (!rows[0]) continue;
       released++;
-      await notifyDriversNewRide(rows[0]);
+      await require('./lib/dispatch').offerNext(rows[0]);
       if (rows[0].user_id) await sendPush(rows[0].user_id, { title: 'Finding your driver', body: 'Your reserved ride is coming up. We are lining up a driver now.', data: { type: 'ride', ride_id: rows[0].id, ride_number: rows[0].ride_number, status: 'requested' } });
     }
     return { statusCode: 200, body: JSON.stringify({ due: due.length, released }) };

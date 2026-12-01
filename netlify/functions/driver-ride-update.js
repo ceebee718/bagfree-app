@@ -50,11 +50,12 @@ exports.handler = async (event) => {
       if (dr.ok) { const rows = await dr.json(); d = rows[0] || {}; }
 
       // Only succeeds while nobody else has taken it.
-      const res = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&status=eq.requested`, {
+      const res = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&status=eq.requested&or=(offer_all.eq.true,offered_to.eq.${me},offered_to.is.null)`, {
         method: 'PATCH',
         headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
         body: JSON.stringify({
           status: 'driverAssigned',
+          offered_to: null, offer_expires_at: null,
           driver_name: driver,
           driver_vehicle: d.vehicle || null,
           driver_plate: d.plate || null,
@@ -68,19 +69,30 @@ exports.handler = async (event) => {
       return reply(200, { ok: true, status: 'driverAssigned' });
     }
 
+    if (action === 'decline') {
+      // Passing on an offer: it moves straight to the next driver.
+      const res = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&status=eq.requested&offered_to=eq.${me}`, {
+        method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
+        body: JSON.stringify({ offered_to: null, offer_expires_at: null }) });
+      const rows = res.ok ? await res.json() : [];
+      if (rows[0]) await require('./lib/dispatch').offerNext(rows[0]);
+      return reply(200, { ok: true });
+    }
+
     if (action === 'release') {
       // The driver can't make it: put the ride back in the queue for others.
       const res = await fetch(
         `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.(driverAssigned,arriving)`, {
           method: 'PATCH',
           headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
-          body: JSON.stringify({ status: 'requested', driver_name: null, driver_vehicle: null, driver_plate: null, driver_phone: null }),
+          body: JSON.stringify({ status: 'requested', driver_name: null, driver_vehicle: null, driver_plate: null, driver_phone: null, offered_to: null, offer_expires_at: null, offer_all: false }),
         });
       if (!res.ok) { console.error('release failed', await res.text()); return reply(502, { error: 'Could not release the ride' }); }
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'You can only release a ride before pickup.' });
       await fetch(`${url}/rest/v1/courier_locations?order_number=eq.${rn}`, { method: 'DELETE', headers: serviceHeaders() });
       await notifyRide({ ...rows[0] }, 'requested');
+      await require('./lib/dispatch').offerNext(rows[0]);   // next closest driver (not this one again)
       return reply(200, { ok: true, status: 'requested' });
     }
 
