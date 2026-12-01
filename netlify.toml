@@ -62,3 +62,6 @@
   from = "/api/embr-status"
   to = "/.netlify/functions/embr-status"
   status = 200
+
+[functions."referral-apply"]
+  schedule = "0 11 * * *"

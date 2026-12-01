@@ -82,6 +82,10 @@ exports.handler = async (event) => {
   // Subscription ended or stopped being paid: back to no membership (only if it is the one on file).
   if (stripeEvent.type === 'customer.subscription.deleted' || stripeEvent.type === 'customer.subscription.updated') {
     const sub = stripeEvent.data.object;
+    if (stripeEvent.type === 'customer.subscription.updated' && sub.metadata && sub.metadata.type === 'membership' && sub.status === 'active') {
+      try { const pe = require('./lib/referrals').periodEnd(sub); if (pe) await setMembership(`membership_sub_id=eq.${encodeURIComponent(sub.id)}`, { membership_period_end: pe }); }
+      catch (e) { console.error('app-stripe-webhook could not save renewal date', e.message); }
+    }
     if (sub.metadata && sub.metadata.type === 'membership' &&
         (stripeEvent.type === 'customer.subscription.deleted' || ['canceled', 'unpaid', 'incomplete_expired'].includes(sub.status))) {
       try {
