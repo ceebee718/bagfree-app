@@ -1,11 +1,25 @@
 // A rider applies to become a driver, or checks where their application stands.
 // POST {}                      -> { status: 'none'|'pending'|'approved'|'rejected', note? }
-// POST { apply: {full_name, phone, city, vehicle, plate, has_license, has_insurance} }
+// POST { apply: {full_name, phone, city, vehicle, plate, license_path, insurance_path} }
+//   (the two paths are photos the app already uploaded to the private driver-docs bucket)
 //                              -> same shape, status 'pending'
 // Header: Authorization: Bearer <app sign-in token>
 
 const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest } = require('./lib/ride-common');
 const { sendPush } = require('./lib/push');
+
+// Does this file exist in the applicant's own folder of the private bucket?
+async function docExists(url, uid, path) {
+  if (typeof path !== 'string' || !path.startsWith(`${uid}/`) || path.includes('..')) return false;
+  const name = path.slice(uid.length + 1);
+  if (!/^[A-Za-z0-9._-]{3,100}$/.test(name)) return false;
+  const res = await fetch(`${url}/storage/v1/object/list/driver-docs`, {
+    method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ prefix: uid, search: name, limit: 5 }),
+  });
+  const rows = res.ok ? await res.json() : [];
+  return rows.some((o) => o.name === name);
+}
 
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
 
@@ -36,14 +50,18 @@ exports.handler = async (event) => {
     const row = {
       full_name: clean(a.full_name, 80), phone: clean(a.phone, 20), city: clean(a.city, 60),
       vehicle: clean(a.vehicle, 60), plate: clean(a.plate, 12).toUpperCase(),
-      has_license: a.has_license === true, has_insurance: a.has_insurance === true,
+      license_path: clean(a.license_path, 160), insurance_path: clean(a.insurance_path, 160),
     };
     if (!row.full_name || !row.phone || !row.vehicle || !row.plate) {
       return reply(400, { error: 'Please fill in your name, phone, vehicle and license plate.' });
     }
-    if (!row.has_license || !row.has_insurance) {
-      return reply(400, { error: 'You need a valid driver license and vehicle insurance to apply.' });
+    if (!row.license_path || !row.insurance_path) {
+      return reply(400, { error: 'Please upload a photo of your driver license and your vehicle insurance.' });
     }
+    if (!(await docExists(url, user.id, row.license_path)) || !(await docExists(url, user.id, row.insurance_path))) {
+      return reply(400, { error: 'We could not find your uploaded photos. Please upload them again.' });
+    }
+    row.has_license = true; row.has_insurance = true;
     const existing = await load();
     if (existing && existing.status === 'pending') return reply(200, shape(existing));
     if (existing && existing.status === 'approved') return reply(200, shape(existing));

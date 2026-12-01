@@ -1,5 +1,6 @@
 // Admin only: review driver applications.
 // POST {}                                   -> { is_admin, applications: [...] }  (pending first)
+// POST { id, view: 'license'|'insurance' }   -> { url }  (link to the uploaded photo, valid 5 minutes)
 // POST { id, decision: 'approve'|'reject', note? } -> { ok: true }
 // Approving creates the driver record (vehicle, plate, phone) linked to the applicant's account.
 // Header: Authorization: Bearer <app sign-in token>
@@ -23,6 +24,21 @@ exports.handler = async (event) => {
 
   let body = {};
   try { body = JSON.parse(event.body || '{}'); } catch {}
+
+  if (body.view) {
+    const id = String(body.id || '');
+    if (!/^[0-9a-f-]{36}$/.test(id) || !['license', 'insurance'].includes(body.view)) return reply(400, { error: 'Bad request' });
+    const rr = await fetch(`${url}/rest/v1/driver_applications?id=eq.${id}&select=license_path,insurance_path&limit=1`, { headers: serviceHeaders() });
+    const row = (rr.ok ? await rr.json() : [])[0];
+    const path = row && row[`${body.view}_path`];
+    if (!path) return reply(404, { error: 'No file uploaded.' });
+    const sr = await fetch(`${url}/storage/v1/object/sign/driver-docs/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'POST', headers: serviceHeaders(json), body: JSON.stringify({ expiresIn: 300 }),
+    });
+    const sj = sr.ok ? await sr.json() : null;
+    if (!sj || !sj.signedURL) return reply(502, { error: 'Could not open the file.' });
+    return reply(200, { url: `${url}/storage/v1${sj.signedURL}` });
+  }
 
   if (body.decision) {
     const id = String(body.id || '');
@@ -64,8 +80,11 @@ exports.handler = async (event) => {
     return reply(200, { ok: true });
   }
 
-  const r = await fetch(`${url}/rest/v1/driver_applications?select=id,full_name,phone,city,vehicle,plate,has_license,has_insurance,status,admin_note,created_at&order=status.asc,created_at.desc&limit=50`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/driver_applications?select=id,full_name,phone,city,vehicle,plate,has_license,has_insurance,license_path,insurance_path,status,admin_note,created_at&order=status.asc,created_at.desc&limit=50`, { headers: serviceHeaders() });
   const list = r.ok ? await r.json() : [];
   list.sort((x, y) => (x.status === 'pending' ? 0 : 1) - (y.status === 'pending' ? 0 : 1));
-  return reply(200, { is_admin: true, applications: list });
+  return reply(200, {
+    is_admin: true,
+    applications: list.map(({ license_path, insurance_path, ...x }) => ({ ...x, has_license_file: !!license_path, has_insurance_file: !!insurance_path })),
+  });
 };

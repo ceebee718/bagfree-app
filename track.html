@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>BagFree live ride</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root { --navy:#0b1224; --navy2:#121a33; --gold:#d4b06a; --text:#f2efe8; --muted:#9aa3b8; --ok:#4cc38a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--navy); color:var(--text); font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { display:flex; flex-direction:column; height:100%; }
+  header { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid #222c4a; }
+  header b { color:var(--gold); letter-spacing:.04em; }
+  #map { flex:1; min-height:240px; background:var(--navy2); }
+  .card { padding:14px 16px 20px; background:var(--navy2); border-top:1px solid #222c4a; }
+  .status { font-size:20px; font-weight:700; color:var(--gold); }
+  .sub { color:var(--muted); font-size:14px; margin-top:2px; }
+  .row { display:flex; gap:10px; margin-top:12px; font-size:14px; }
+  .row span:first-child { color:var(--muted); min-width:74px; }
+  .plate { display:inline-block; border:1px solid var(--gold); border-radius:6px; padding:1px 8px; font-weight:700; letter-spacing:.08em; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:6px; }
+  .dot.live { background:var(--ok); }
+  .center { padding:48px 24px; text-align:center; }
+  .hidden { display:none; }
+  .car { background:var(--gold); border:2px solid #fff; border-radius:50%; width:26px; height:26px; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .pin { background:var(--navy); border:3px solid var(--gold); border-radius:50%; width:18px; height:18px; }
+  .dest { color:var(--gold); font-size:30px; line-height:30px; text-shadow:0 0 8px #000; }
+  .stopn { background:var(--gold); color:var(--navy); border:2px solid #fff; border-radius:50%; width:22px; height:22px; font:700 11px/18px system-ui; text-align:center; }
+  .logo { position:absolute; left:8px; bottom:8px; z-index:500; background:rgba(255,255,255,.85); border-radius:4px; padding:2px 4px; }
+  .logo img { height:14px; display:block; }
+  .leaflet-control-attribution { font-size:9px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><b>BAGFREE</b><span>Live ride</span></header>
+  <div id="msg" class="center">Loading…</div>
+  <div id="live" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0;position:relative">
+    <div id="map"></div>
+    <div class="logo"><img src="/mapbox-logo.png" alt="Mapbox"></div>
+    <div class="card">
+      <div class="status" id="status"></div>
+      <div class="sub" id="sub"></div>
+      <div class="row"><span>From</span><span id="from"></span></div>
+      <div id="stops"></div>
+      <div class="row"><span>To</span><span id="to"></span></div>
+      <div class="row" id="drow"><span>Driver</span><span id="driver"></span></div>
+    </div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var STATUS = {
+    requested: ['Finding a driver', 'A driver has not accepted yet.'],
+    driverAssigned: ['Driver found', 'Your rider’s driver is getting ready.'],
+    arriving: ['Driver on the way to pickup', ''],
+    pickedUp: ['Rider picked up', ''],
+    inProgress: ['Trip in progress', '']
+  };
+  var map, layer, first = true, timer;
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+  function show(text) { $('msg').textContent = text; $('msg').classList.remove('hidden'); $('live').style.display = 'none'; }
+
+  function ensureMap() {
+    if (map) return;
+    $('live').style.display = 'flex'; $('msg').classList.add('hidden');
+    map = L.map('map', { zoomControl: false, attributionControl: true }).setView([32.08, -81.09], 13);
+    L.control.attribution({ prefix: false }).addTo(map);
+    L.tileLayer('/.netlify/functions/map-tile?z={z}&x={x}&y={y}', { tileSize: 256, maxZoom: 19, attribution: '© Mapbox © OpenStreetMap contributors' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  function icon(html, cls, size) { return L.divIcon({ className: '', html: '<div class="' + cls + '">' + html + '</div>', iconSize: size, iconAnchor: [size[0] / 2, size[1] / 2] }); }
+
+  function render(d) {
+    ensureMap();
+    var st = STATUS[d.status] || [d.status, ''];
+    $('status').textContent = st[0];
+    var sub = st[1];
+    if (d.driver && !d.driver.live && (d.status === 'arriving' || d.status === 'pickedUp' || d.status === 'inProgress')) sub = 'Waiting for the driver’s location update…';
+    $('sub').textContent = sub;
+    $('from').textContent = d.pickup || '';
+    $('to').textContent = d.dropoff || '';
+    var stops = d.stops || [];
+    $('stops').innerHTML = stops.map(function (s, i) {
+      return '<div class="row"><span>Stop ' + (i + 1) + '</span><span>' + (i < d.stop_index ? '✓ ' : '') + esc(s.label) + '</span></div>';
+    }).join('');
+    if (d.driver) {
+      $('drow').classList.remove('hidden');
+      $('driver').innerHTML = '<span class="dot ' + (d.driver.live ? 'live' : '') + '"></span>' + esc(d.driver.first_name) +
+        (d.driver.vehicle ? ' · ' + esc(d.driver.vehicle) : '') + (d.driver.plate ? ' · <span class="plate">' + esc(d.driver.plate) + '</span>' : '');
+    } else { $('drow').classList.add('hidden'); }
+
+    layer.clearLayers();
+    var pts = [];
+    function add(lat, lng, ic) { if (lat == null || lng == null) return null; var p = [lat, lng]; pts.push(p); return L.marker(p, { icon: ic, interactive: false }).addTo(layer); }
+    var path = [];
+    if (d.pickup_lat != null) path.push([d.pickup_lat, d.pickup_lng]);
+    stops.forEach(function (s) { if (s.lat != null) path.push([s.lat, s.lng]); });
+    if (d.dropoff_lat != null) path.push([d.dropoff_lat, d.dropoff_lng]);
+    if (path.length > 1) L.polyline(path, { color: '#d4b06a', weight: 3, opacity: .7, dashArray: '6 8' }).addTo(layer);
+    add(d.pickup_lat, d.pickup_lng, icon('', 'pin', [18, 18]));
+    stops.forEach(function (s, i) { add(s.lat, s.lng, icon(String(i + 1), 'stopn', [22, 22])); });
+    add(d.dropoff_lat, d.dropoff_lng, icon('●', 'dest', [30, 30]));
+    if (d.driver && d.driver.lat != null) add(d.driver.lat, d.driver.lng, icon('🚗', 'car', [26, 26]));
+    if (first && pts.length) { map.fitBounds(pts, { padding: [50, 50], maxZoom: 16 }); first = false; }
+  }
+
+  function tick() {
+    fetch('/.netlify/functions/ride-track?t=' + encodeURIComponent(token), { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) { clearInterval(timer); return show(x.j.error || 'This link is not valid or has expired.'); }
+        if (x.j.ended) { clearInterval(timer); return show(x.j.status === 'completed' ? 'This ride has finished. The rider has arrived. Thanks for checking in.' : 'This ride has ended.'); }
+        render(x.j);
+      })
+      .catch(function () { /* keep the last picture; try again next tick */ });
+  }
+  if (!token) return show('This link is not valid.');
+  tick(); timer = setInterval(tick, 7000);
+})();
+</script>
+</body>
+</html>
