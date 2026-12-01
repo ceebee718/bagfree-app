@@ -1,7 +1,7 @@
 // The app's Driver mode: "am I a driver?" and the on/off duty switch.
 // POST {}                    -> { is_driver, name?, on_duty? }
 // POST { on_duty: true|false } -> same, after switching
-// POST { profile: { vehicle, plate, phone } } -> saves the driver's own vehicle details
+// POST { profile: { vehicle, plate, phone, camera_url? } } -> saves the driver's own vehicle details
 // (returned as vehicle/plate/phone too)
 // Header: Authorization: Bearer <app sign-in token>
 
@@ -20,16 +20,23 @@ exports.handler = async (event) => {
   const { url } = env();
   const where = `user_id=eq.${user.id}&active=eq.true`;
 
-  const shape = (d) => ({ is_driver: true, name: d.name, on_duty: d.on_duty, vehicle: d.vehicle || '', plate: d.plate || '', phone: d.phone || '' });
+  const shape = (d) => ({ is_driver: true, name: d.name, on_duty: d.on_duty, vehicle: d.vehicle || '', plate: d.plate || '', phone: d.phone || '', camera_url: d.camera_url || '' });
 
   if (body.profile && typeof body.profile === 'object') {
     const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
     const vehicle = clean(body.profile.vehicle, 60), plate = clean(body.profile.plate, 12).toUpperCase(), phone = clean(body.profile.phone, 20);
     if (!vehicle || !plate) return reply(400, { error: 'Enter your vehicle (make, model, colour) and license plate.' });
+    // Optional live-view link of the in-car camera; shared with the rider at pickup.
+    let camera = String(body.profile.camera_url == null ? '' : body.profile.camera_url).trim();
+    if (camera) {
+      let u = null; try { u = new URL(camera); } catch {}
+      if (!u || u.protocol !== 'https:' || camera.length > 300) return reply(400, { error: 'The camera link must be a full https:// link.' });
+      camera = u.toString();
+    }
     const r = await fetch(`${url}/rest/v1/drivers?${where}`, {
       method: 'PATCH',
       headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-      body: JSON.stringify({ vehicle, plate, phone: phone || null }),
+      body: JSON.stringify({ vehicle, plate, phone: phone || null, camera_url: camera || null }),
     });
     const rows = r.ok ? await r.json() : [];
     if (!rows[0]) return reply(403, { error: 'This account is not set up as a driver.' });
@@ -52,7 +59,7 @@ exports.handler = async (event) => {
     return reply(200, shape(rows[0]));
   }
 
-  const r = await fetch(`${url}/rest/v1/drivers?${where}&select=name,on_duty,vehicle,plate,phone&limit=1`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/drivers?${where}&select=name,on_duty,vehicle,plate,phone,camera_url&limit=1`, { headers: serviceHeaders() });
   const rows = r.ok ? await r.json() : [];
   if (!rows[0]) return reply(200, { is_driver: false });
   return reply(200, shape(rows[0]));

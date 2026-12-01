@@ -117,11 +117,18 @@ exports.handler = async (event) => {
         }
       }
       if (!FROM[action]) return reply(400, { error: 'Action not allowed' });
+      // At pickup, the driver's in-car camera link (if they set one) is shared with the rider.
+      const change = { status: action };
+      if (action === 'pickedUp' || action === 'inProgress') {
+        const dr = await fetch(`${url}/rest/v1/drivers?name=eq.${me}&select=camera_url&limit=1`, { headers: serviceHeaders() });
+        const cam = dr.ok ? ((await dr.json())[0] || {}).camera_url : null;
+        if (cam) change.camera_url = cam;
+      }
       const res = await fetch(
         `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.(${FROM[action].join(',')})`, {
           method: 'PATCH',
           headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
-          body: JSON.stringify({ status: action }),
+          body: JSON.stringify(change),
         });
       if (!res.ok) { console.error('status change failed', await res.text()); return reply(502, { error: 'Could not update the ride' }); }
       const rows = await res.json();

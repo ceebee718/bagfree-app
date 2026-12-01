@@ -47,6 +47,7 @@
       <div id="stops"></div>
       <div class="row"><span>To</span><span id="to"></span></div>
       <div class="row" id="drow"><span>Driver</span><span id="driver"></span></div>
+      <div class="row hidden" id="crow"><span>Camera</span><span><a id="cam" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--gold);font-weight:700">Watch the in-car camera live</a></span></div>
     </div>
   </div>
 </div>
@@ -95,6 +96,7 @@
         (d.driver.vehicle ? ' · ' + esc(d.driver.vehicle) : '') + (d.driver.plate ? ' · <span class="plate">' + esc(d.driver.plate) + '</span>' : '');
     } else { $('drow').classList.add('hidden'); }
 
+    if (d.camera_url) { $('cam').href = d.camera_url; $('crow').classList.remove('hidden'); } else { $('crow').classList.add('hidden'); }
     layer.clearLayers();
     var pts = [];
     function add(lat, lng, ic) { if (lat == null || lng == null) return null; var p = [lat, lng]; pts.push(p); return L.marker(p, { icon: ic, interactive: false }).addTo(layer); }
