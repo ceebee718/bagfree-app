@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>BagFree in-car camera</title>
+<style>
+  :root { --navy:#0b1224; --gold:#d4b06a; --text:#f2efe8; --muted:#9aa3b8; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--navy); color:var(--text); font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { display:flex; flex-direction:column; height:100%; }
+  header { padding:12px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid #222c4a; }
+  header b { color:var(--gold); letter-spacing:.04em; }
+  header a { margin-left:auto; color:var(--gold); font-size:14px; font-weight:700; text-decoration:none; }
+  iframe { flex:1; width:100%; border:0; background:#000; }
+  .center { padding:48px 24px; text-align:center; color:var(--muted); }
+  .hidden { display:none; }
+  .note { padding:8px 16px; font-size:12px; color:var(--muted); border-top:1px solid #222c4a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><b>BAGFREE</b><span>In-car camera</span><a id="open" class="hidden" target="_blank" rel="noopener noreferrer" href="#">Open full screen</a></header>
+  <div id="msg" class="center">Loading…</div>
+  <iframe id="frame" class="hidden" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
+  <div id="note" class="note hidden">This link works only during this ride and stops working when it ends. Please do not forward the camera itself.</div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('t') || '';
+  var $ = function (id) { return document.getElementById(id); };
+  function show(text) { $('msg').textContent = text; $('msg').classList.remove('hidden'); $('frame').classList.add('hidden'); $('open').classList.add('hidden'); $('note').classList.add('hidden'); }
+  if (!t) return show('This link is not valid.');
+  fetch('/.netlify/functions/ride-camera?t=' + encodeURIComponent(t), { cache: 'no-store' })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (x) {
+      if (!x.ok) return show(x.j.error || 'This link is not valid or has expired.');
+      if (x.j.ended || !x.j.url) return show('This camera link only works while the ride is under way. The ride has ended or has not started yet.');
+      $('msg').classList.add('hidden');
+      $('frame').src = x.j.url; $('frame').classList.remove('hidden');
+      $('open').href = x.j.url; $('open').classList.remove('hidden');
+      $('note').classList.remove('hidden');
+    })
+    .catch(function () { show('Could not load the camera. Check your connection and refresh.'); });
+})();
+</script>
+</body>
+</html>

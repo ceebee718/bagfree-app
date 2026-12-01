@@ -117,12 +117,19 @@ exports.handler = async (event) => {
         }
       }
       if (!FROM[action]) return reply(400, { error: 'Action not allowed' });
-      // At pickup, the driver's in-car camera link (if they set one) is shared with the rider.
+      // At pickup, if the driver has a camera link, the ride gets its OWN random camera token.
+      // Riders and their family only ever get a BagFree link containing that token (it works
+      // only while this ride is under way); the driver's real link is never given to the rider.
       const change = { status: action };
       if (action === 'pickedUp' || action === 'inProgress') {
         const dr = await fetch(`${url}/rest/v1/drivers?name=eq.${me}&select=camera_url&limit=1`, { headers: serviceHeaders() });
         const cam = dr.ok ? ((await dr.json())[0] || {}).camera_url : null;
-        if (cam) change.camera_url = cam;
+        if (cam) {
+          const cr = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&select=cam_token&limit=1`, { headers: serviceHeaders() });
+          const have = cr.ok ? ((await cr.json())[0] || {}).cam_token : null;
+          // Keep the same token from pickup to the end, so a link already sent to family keeps working.
+          change.cam_token = have || require('crypto').randomBytes(18).toString('base64url');
+        }
       }
       const res = await fetch(
         `${url}/rest/v1/rides?ride_number=eq.${rn}&driver_name=eq.${me}&status=in.(${FROM[action].join(',')})`, {

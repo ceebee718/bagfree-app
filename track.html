@@ -96,7 +96,7 @@
         (d.driver.vehicle ? ' · ' + esc(d.driver.vehicle) : '') + (d.driver.plate ? ' · <span class="plate">' + esc(d.driver.plate) + '</span>' : '');
     } else { $('drow').classList.add('hidden'); }
 
-    if (d.camera_url) { $('cam').href = d.camera_url; $('crow').classList.remove('hidden'); } else { $('crow').classList.add('hidden'); }
+    if (d.camera_link) { $('cam').href = d.camera_link; $('crow').classList.remove('hidden'); } else { $('crow').classList.add('hidden'); }
     layer.clearLayers();
     var pts = [];
     function add(lat, lng, ic) { if (lat == null || lng == null) return null; var p = [lat, lng]; pts.push(p); return L.marker(p, { icon: ic, interactive: false }).addTo(layer); }

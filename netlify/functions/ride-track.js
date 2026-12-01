@@ -16,7 +16,7 @@ exports.handler = async (event) => {
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(t)) return reply(404, { error: 'This link is not valid.' });
   const { url } = env();
 
-  const r = await fetch(`${url}/rest/v1/rides?share_token=eq.${t}&select=ride_number,status,pickup,dropoff,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,stops,stop_index,driver_name,driver_vehicle,driver_plate,camera_url,updated_at&limit=1`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/rides?share_token=eq.${t}&select=ride_number,status,pickup,dropoff,pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,stops,stop_index,driver_name,driver_vehicle,driver_plate,cam_token,updated_at&limit=1`, { headers: serviceHeaders() });
   const ride = (r.ok ? await r.json() : [])[0];
   const noStore = { 'Cache-Control': 'no-store' };
   if (!ride) return { ...reply(404, { error: 'This link is not valid or has expired.' }), headers: { ...reply(404, {}).headers, ...noStore } };
@@ -42,7 +42,8 @@ exports.handler = async (event) => {
     pickup_lat: ride.pickup_lat, pickup_lng: ride.pickup_lng, dropoff_lat: ride.dropoff_lat, dropoff_lng: ride.dropoff_lng,
     stops: ride.stops || [], stop_index: ride.stop_index || 0, driver,
     // The in-car camera link is only passed on once the rider is in the car.
-    camera_url: ['pickedUp', 'inProgress'].includes(ride.status) ? (ride.camera_url || null) : null,
+    camera_link: ['pickedUp', 'inProgress'].includes(ride.status) && ride.cam_token
+      ? `${(process.env.APP_SITE_URL || 'https://bagfree.app').replace(/\/$/, '')}/cam.html?t=${ride.cam_token}` : null,
   });
   return { ...res, headers: { ...res.headers, ...noStore } };
 };
