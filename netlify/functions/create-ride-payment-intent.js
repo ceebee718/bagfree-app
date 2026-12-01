@@ -11,7 +11,7 @@
 // Env: APP_STRIPE_SECRET_KEY, APP_STRIPE_PUBLISHABLE_KEY (pk_live_... / pk_test_...)
 
 const Stripe = require('stripe');
-const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, quote, parseStops, encodeStops, parseSchedule } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, quote, memberPerks, parseStops, encodeStops, parseSchedule } = require('./lib/ride-common');
 
 // The rider's Stripe customer (so the payment sheet can remember their cards).
 // Best-effort: if anything fails the ride can still be paid with a new card.
@@ -72,7 +72,7 @@ exports.handler = async (event) => {
 
   let q;
   try {
-    q = await quote(from, to, stops);
+    q = await quote(from, to, stops, (await memberPerks(user.id)).discount_pct);
   } catch (e) {
     if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
     console.error('create-ride-payment-intent quote failed', e);

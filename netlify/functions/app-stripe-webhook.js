@@ -5,11 +5,13 @@
 // Stripe Dashboard (test mode) -> Developers -> Webhooks -> Add endpoint:
 //   URL:    https://bagfree.app/.netlify/functions/app-stripe-webhook
 //   Events: checkout.session.completed, checkout.session.async_payment_succeeded,
-//           payment_intent.succeeded   (the last one is for in-app payments)
+//           payment_intent.succeeded   (the last one is for in-app payments),
+//           customer.subscription.updated, customer.subscription.deleted   (paid memberships)
 // Then put its signing secret (whsec_...) in Netlify as APP_STRIPE_WEBHOOK_SECRET.
 
 const Stripe = require('stripe');
 const { env, dbConfigured, ensureRideFromSession, ensureRideFromPaymentIntent } = require('./lib/ride-common');
+const { setMembership } = require('./lib/membership-stripe');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method not allowed' };
@@ -34,12 +36,36 @@ exports.handler = async (event) => {
 
   if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(stripeEvent.type)) {
     const session = stripeEvent.data.object;
+    if (session.metadata && session.metadata.type === 'membership' && session.subscription && session.payment_status === 'paid') {
+      try {
+        // Grants the tier the person paid for (the server is the only thing that can).
+        await setMembership(`id=eq.${encodeURIComponent(session.metadata.user_id)}`,
+          { membership_status: session.metadata.tier, membership_sub_id: session.subscription });
+      } catch (e) {
+        console.error('app-stripe-webhook could not grant membership', e);
+        return { statusCode: 500, body: 'Could not grant membership' };
+      }
+    }
     if (session.metadata && session.metadata.type === 'ride') {
       try {
         await ensureRideFromSession(session);
       } catch (e) {
         console.error('app-stripe-webhook could not create ride', e);
         return { statusCode: 500, body: 'Could not create ride' };   // Stripe will retry
+      }
+    }
+  }
+
+  // Subscription ended or stopped being paid: back to no membership (only if it is the one on file).
+  if (stripeEvent.type === 'customer.subscription.deleted' || stripeEvent.type === 'customer.subscription.updated') {
+    const sub = stripeEvent.data.object;
+    if (sub.metadata && sub.metadata.type === 'membership' &&
+        (stripeEvent.type === 'customer.subscription.deleted' || ['canceled', 'unpaid', 'incomplete_expired'].includes(sub.status))) {
+      try {
+        await setMembership(`membership_sub_id=eq.${encodeURIComponent(sub.id)}`, { membership_status: 'none', membership_sub_id: null });
+      } catch (e) {
+        console.error('app-stripe-webhook could not end membership', e);
+        return { statusCode: 500, body: 'Could not end membership' };
       }
     }
   }

@@ -12,7 +12,7 @@
 // Env: APP_STRIPE_SECRET_KEY (+ the ride-common ones)
 
 const Stripe = require('stripe');
-const { reply, preflight, env, dbConfigured, userFromRequest, point, quote, parseStops, encodeStops, parseSchedule } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, userFromRequest, point, quote, memberPerks, parseStops, encodeStops, parseSchedule } = require('./lib/ride-common');
 
 const NAMES = { economy: 'Economy', comfort: 'Comfort', xl: 'XL' };
 
@@ -51,7 +51,7 @@ exports.handler = async (event) => {
 
   let q;
   try {
-    q = await quote(from, to, stops);
+    q = await quote(from, to, stops, (await memberPerks(user.id)).discount_pct);
   } catch (e) {
     if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
     console.error('create-ride-checkout quote failed', e);

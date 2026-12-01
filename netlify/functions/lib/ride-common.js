@@ -184,7 +184,23 @@ function fareCents(p, distance_m, duration_s) {
 
 // { distance_m, duration_s, stops, stop_fee_cents, fares } for a trip. Each extra stop adds
 // ride_pricing.stop_cents (default 200) on top of the distance/time fare.
-async function quote(from, to, stops) {
+// { discount_pct, points_mult, tier } for a signed-in person (all zero / 1 when not a member).
+async function memberPerks(userId) {
+  const none = { tier: 'none', discount_pct: 0, points_mult: 1 };
+  if (!userId) return none;
+  try {
+    const { url } = env();
+    const p = await fetch(`${url}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=membership_status&limit=1`, { headers: serviceHeaders() });
+    const tier = p.ok ? ((await p.json())[0] || {}).membership_status : null;
+    if (!tier || tier === 'none') return none;
+    const t = await fetch(`${url}/rest/v1/membership_tiers?id=eq.${encodeURIComponent(tier)}&select=discount_pct,points_mult&limit=1`, { headers: serviceHeaders() });
+    const row = t.ok ? (await t.json())[0] : null;
+    if (!row) return none;
+    return { tier, discount_pct: Math.min(50, Math.max(0, Number(row.discount_pct) || 0)), points_mult: Math.max(1, Number(row.points_mult) || 1) };
+  } catch (e) { console.error('memberPerks failed', e); return none; }
+}
+
+async function quote(from, to, stops, discountPct) {
   stops = stops || [];
   const route = await drivingRoute(from, to, stops);
   if (route.distance_m / 1609.344 > MAX_TRIP_MILES) {
@@ -198,7 +214,12 @@ async function quote(from, to, stops) {
     fares[type] = fareCents(p, route.distance_m, route.duration_s) + fee;
     stopFee = fee;
   }
-  return { ...route, stops: stops.length, stop_fee_cents: stopFee, fares };
+  const pct = Math.min(50, Math.max(0, Number(discountPct) || 0));
+  if (!pct) return { ...route, stops: stops.length, stop_fee_cents: stopFee, fares };
+  const list = fares;
+  const off = {};
+  for (const [type, c] of Object.entries(list)) off[type] = Math.round(c * (100 - pct) / 100);
+  return { ...route, stops: stops.length, stop_fee_cents: stopFee, fares: off, list_fares: list, member_discount_pct: pct };
 }
 
 // ---------- rides ----------
@@ -359,6 +380,6 @@ async function cancelAndRefund(rideId, allowed) {
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
   courierForPin, driverFromRequest, parseStops, encodeStops, decodeStops, MAX_STOPS,
-  parseSchedule, scheduleFields, waitMinutes, RELEASE_LEAD_MINUTES, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
+  memberPerks, parseSchedule, scheduleFields, waitMinutes, RELEASE_LEAD_MINUTES, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
   ensureRideFromSession, ensureRideFromPaymentIntent, num, RIDER_CANCELLABLE, cancelAndRefund,
 };

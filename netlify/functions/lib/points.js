@@ -1,5 +1,5 @@
 // BagFree Points: earn on completed rides (rider + driver). Never throws; idempotent per ride.
-const { env, serviceHeaders } = require('./ride-common');
+const { env, serviceHeaders, memberPerks } = require('./ride-common');
 
 async function rules() {
   const { url } = env();
@@ -28,7 +28,8 @@ async function awardRidePoints(ride) {
     const { url } = env();
     const dollars = Math.max(0, Number(ride.fare_cents) || 0) / 100;
     const k = await rules();
-    await award(ride.user_id, Math.floor(dollars * k.rider_points_per_dollar), 'ride', `ride:${ride.ride_number}`, `ride:${ride.id}:rider`, { fare_cents: ride.fare_cents });
+    const perks = await memberPerks(ride.user_id);
+    await award(ride.user_id, Math.floor(dollars * k.rider_points_per_dollar * perks.points_mult), 'ride', `ride:${ride.ride_number}`, `ride:${ride.id}:rider`, { fare_cents: ride.fare_cents });
     if (ride.driver_name) {
       const d = await fetch(`${url}/rest/v1/drivers?name=eq.${encodeURIComponent(ride.driver_name)}&user_id=not.is.null&select=user_id&limit=1`, { headers: serviceHeaders() });
       const uid = d.ok ? ((await d.json())[0] || {}).user_id : null;

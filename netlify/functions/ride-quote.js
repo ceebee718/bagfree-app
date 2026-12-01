@@ -5,7 +5,7 @@
 // The same maths runs again in create-ride-checkout.js, which is what actually
 // sets the charge — a quote is only a preview.
 
-const { reply, preflight, dbConfigured, userFromRequest, point, quote, parseStops } = require('./lib/ride-common');
+const { reply, preflight, dbConfigured, userFromRequest, point, quote, parseStops, memberPerks } = require('./lib/ride-common');
 
 exports.handler = async (event) => {
   const pre = preflight(event);
@@ -24,7 +24,8 @@ exports.handler = async (event) => {
   if (!stops) return reply(400, { error: 'Up to 3 stops, each picked from the suggestions.' });
 
   try {
-    return reply(200, await quote(pickup, dropoff, stops));
+    const perks = await memberPerks(user.id);
+    return reply(200, await quote(pickup, dropoff, stops, perks.discount_pct));
   } catch (e) {
     if (['NO_ROUTE', 'TOO_LONG'].includes(e.code)) return reply(422, { error: e.message });
     console.error('ride-quote failed', e);
