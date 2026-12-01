@@ -6,7 +6,8 @@
 //   URL:    https://bagfree.app/.netlify/functions/app-stripe-webhook
 //   Events: checkout.session.completed, checkout.session.async_payment_succeeded,
 //           payment_intent.succeeded   (the last one is for in-app payments),
-//           customer.subscription.updated, customer.subscription.deleted   (paid memberships)
+//           customer.subscription.updated, customer.subscription.deleted   (paid memberships),
+//           charge.dispute.created   (chargebacks; takes the ride out of referral counts)
 // Then put its signing secret (whsec_...) in Netlify as APP_STRIPE_WEBHOOK_SECRET.
 
 const Stripe = require('stripe');
@@ -15,6 +16,7 @@ const { setMembership } = require('./lib/membership-stripe');
 const { env: envCfg, serviceHeaders } = require('./lib/ride-common');
 const bgCheck = require('./lib/bg-check');
 const checkrLib = require('./lib/checkr');
+const referrals = require('./lib/referrals');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method not allowed' };
@@ -70,6 +72,7 @@ exports.handler = async (event) => {
       }
     }
     if (session.metadata && session.metadata.type === 'ride') {
+      if (typeof session.payment_intent === 'string') await referrals.recordFingerprint(stripe, session.payment_intent, session.metadata.user_id);
       try {
         await ensureRideFromSession(session);
       } catch (e) {
@@ -103,6 +106,7 @@ exports.handler = async (event) => {
   if (stripeEvent.type === 'payment_intent.succeeded') {
     const pi = stripeEvent.data.object;
     if (pi.metadata && pi.metadata.type === 'ride') {
+      await referrals.recordFingerprint(stripe, pi.id, pi.metadata.user_id);
       try {
         await ensureRideFromPaymentIntent(pi);
       } catch (e) {
@@ -110,6 +114,10 @@ exports.handler = async (event) => {
         return { statusCode: 500, body: 'Could not create ride' };
       }
     }
+  }
+  if (stripeEvent.type === 'charge.dispute.created') {
+    try { await referrals.markDisputed(stripe, stripeEvent.data.object); }
+    catch (e) { console.error('app-stripe-webhook could not record dispute', e); return { statusCode: 500, body: 'Could not record dispute' }; }
   }
   return { statusCode: 200, body: JSON.stringify({ received: true }) };
 };

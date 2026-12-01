@@ -101,4 +101,36 @@ async function applyUpcoming(stripe, leadDays) {
   return out;
 }
 
-module.exports = { periodEnd, monthlyCents, notifyStatusChanges, applyUpcoming, couponFor };
+// Remember which card paid (only an anonymous Stripe fingerprint) so a referrer and a friend
+// paying with the same card can be sent to review. Best effort; never blocks payments.
+async function recordFingerprint(stripe, paymentIntentId, userId) {
+  try {
+    if (!paymentIntentId || !userId) return;
+    const pi = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] });
+    const fp = pi.latest_charge && pi.latest_charge.payment_method_details && pi.latest_charge.payment_method_details.card
+      && pi.latest_charge.payment_method_details.card.fingerprint;
+    if (!fp) return;
+    const { url } = env();
+    await fetch(`${url}/rest/v1/user_card_fingerprints?on_conflict=user_id,fingerprint`, {
+      method: 'POST', headers: serviceHeaders({ ...JSON_H, Prefer: 'resolution=ignore-duplicates,return=minimal' }),
+      body: JSON.stringify({ user_id: userId, fingerprint: fp }) });
+  } catch (e) { console.error('recordFingerprint failed', e.message); }
+}
+
+// A chargeback: stamp the ride so it stops counting and the referral goes to review at the next recalculation.
+async function markDisputed(stripe, dispute) {
+  const { url } = env();
+  const piId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : (dispute.payment_intent && dispute.payment_intent.id);
+  if (!piId) return 0;
+  const ids = [piId];
+  try {
+    const ss = await stripe.checkout.sessions.list({ payment_intent: piId, limit: 1 });
+    if (ss.data[0]) ids.push(ss.data[0].id);
+  } catch (e) { /* in-app payments have no session */ }
+  const r = await fetch(`${url}/rest/v1/rides?stripe_session_id=in.(${ids.map((x) => encodeURIComponent(x)).join(',')})&disputed_at=is.null`, {
+    method: 'PATCH', headers: serviceHeaders({ ...JSON_H, Prefer: 'return=representation' }), body: JSON.stringify({ disputed_at: new Date().toISOString() }) });
+  if (!r.ok) throw new Error('could not mark dispute ' + r.status);
+  return (await r.json()).length;
+}
+
+module.exports = { periodEnd, monthlyCents, notifyStatusChanges, applyUpcoming, couponFor, recordFingerprint, markDisputed };
