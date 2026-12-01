@@ -141,6 +141,7 @@ exports.handler = async (event) => {
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'The ride is not in the right step for that. Refresh and try again.' });
       await notifyRide(rows[0], action);
+      if (action === 'completed') await require('./lib/points').awardRidePoints(rows[0]);
     }
 
     // Position ping (only for this driver's active ride).

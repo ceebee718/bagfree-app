@@ -1,0 +1,40 @@
+// BagFree Points: earn on completed rides (rider + driver). Never throws; idempotent per ride.
+const { env, serviceHeaders } = require('./ride-common');
+
+async function rules() {
+  const { url } = env();
+  const d = { rider_points_per_dollar: 2, driver_points_per_ride: 25, driver_points_per_dollar: 1 };
+  try {
+    const r = await fetch(`${url}/rest/v1/points_rules?select=key,value`, { headers: serviceHeaders() });
+    if (r.ok) for (const x of await r.json()) if (x.key in d && Number.isFinite(Number(x.value))) d[x.key] = Number(x.value);
+  } catch { /* defaults */ }
+  return d;
+}
+
+async function award(userId, amount, reason, ref, key, meta) {
+  if (!userId || !(amount > 0)) return;
+  const { url } = env();
+  const r = await fetch(`${url}/rest/v1/rpc/award_points`, {
+    method: 'POST',
+    headers: serviceHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_user_id: userId, p_amount: amount, p_reason: reason, p_source_ref: ref, p_idempotency_key: key, p_metadata: meta || {} }),
+  });
+  if (!r.ok) console.error('award_points failed', r.status, await r.text());
+}
+
+// ride = completed rides row (id, ride_number, user_id, fare_cents, driver_name)
+async function awardRidePoints(ride) {
+  try {
+    const { url } = env();
+    const dollars = Math.max(0, Number(ride.fare_cents) || 0) / 100;
+    const k = await rules();
+    await award(ride.user_id, Math.floor(dollars * k.rider_points_per_dollar), 'ride', `ride:${ride.ride_number}`, `ride:${ride.id}:rider`, { fare_cents: ride.fare_cents });
+    if (ride.driver_name) {
+      const d = await fetch(`${url}/rest/v1/drivers?name=eq.${encodeURIComponent(ride.driver_name)}&user_id=not.is.null&select=user_id&limit=1`, { headers: serviceHeaders() });
+      const uid = d.ok ? ((await d.json())[0] || {}).user_id : null;
+      await award(uid, Math.floor(k.driver_points_per_ride + dollars * k.driver_points_per_dollar), 'drive', `ride:${ride.ride_number}`, `ride:${ride.id}:driver`, { fare_cents: ride.fare_cents });
+    }
+  } catch (e) { console.error('awardRidePoints failed', e); }
+}
+
+module.exports = { awardRidePoints };
