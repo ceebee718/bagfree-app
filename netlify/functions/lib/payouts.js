@@ -89,6 +89,25 @@ async function settle(driverUid) {
         await patch({ status: 'failed', error: String(err.message).slice(0, 200) });
       }
     }
+    // Tips and monthly bonuses waiting for this driver.
+    const xr = await fetch(`${url}/rest/v1/driver_extra_payouts?driver_user_id=eq.${driverUid}&status=in.(pending,failed)&select=id,kind,amount_cents,source_payment_intent&order=created_at.asc&limit=50`, { headers: serviceHeaders() });
+    for (const x of (xr.ok ? await xr.json() : [])) {
+      const patch = (b) => fetch(`${url}/rest/v1/driver_extra_payouts?id=eq.${x.id}`, { method: 'PATCH', headers: serviceHeaders({ ...JSON_H, Prefer: 'return=minimal' }), body: JSON.stringify(b) });
+      try {
+        let charge = null;
+        if (x.source_payment_intent) charge = await chargeIdFor(stripe, x.source_payment_intent);
+        const t = await stripe.transfers.create({
+          amount: x.amount_cents, currency: 'usd', destination: acct.stripe_account_id,
+          ...(charge ? { source_transaction: charge } : {}),
+          metadata: { type: 'driver_' + x.kind, extra_id: x.id },
+        }, { idempotencyKey: `extra-${x.id}` });
+        await patch({ status: 'paid', transfer_id: t.id, error: null, paid_at: new Date().toISOString() });
+        paid++; total += x.amount_cents;
+      } catch (err) {
+        console.error('extra payout failed', x.id, err.message);
+        await patch({ status: 'failed', error: String(err.message).slice(0, 200) });
+      }
+    }
     if (paid > 0) {
       await sendPush(driverUid, { title: 'You got paid', body: `$${(total / 100).toFixed(2)} is on its way to your bank account.`, data: { type: 'driver_payout' } });
     }

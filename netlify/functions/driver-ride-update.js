@@ -90,6 +90,7 @@ exports.handler = async (event) => {
       if (!res.ok) { console.error('release failed', await res.text()); return reply(502, { error: 'Could not release the ride' }); }
       const rows = await res.json();
       if (!rows.length) return reply(409, { error: 'You can only release a ride before pickup.' });
+      await fetch(`${url}/rest/v1/driver_ride_events`, { method: 'POST', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ driver_name: driver, ride_id: rows[0].id, kind: 'release' }) }).catch(() => {});
       await fetch(`${url}/rest/v1/courier_locations?order_number=eq.${rn}`, { method: 'DELETE', headers: serviceHeaders() });
       await notifyRide({ ...rows[0] }, 'requested');
       await require('./lib/dispatch').offerNext(rows[0]);   // next closest driver (not this one again)

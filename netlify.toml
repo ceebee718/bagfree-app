@@ -68,3 +68,6 @@
 
 [functions."ride-dispatch"]
   schedule = "* * * * *"
+
+[functions."driver-bonus"]
+  schedule = "0 14 1 * *"

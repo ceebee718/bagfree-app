@@ -3,6 +3,7 @@
 // POST { action: 'setup' }      -> { url }  Stripe's onboarding page (bank + identity); opens again to finish
 // POST { action: 'dashboard' }  -> { url }  Stripe Express dashboard (balance, bank, tax forms)
 // POST { action: 'earnings' }   -> { pending_cents, paid_cents, items: [...] }  (also pays anything waiting)
+// POST { action: 'standing' }  -> { rating, rated, month: {...}, tier, next, tips_cents, bonus_cents, ... }  (this month's progress to the bonus)
 // Header: Authorization: Bearer <app sign-in token>. Only approved drivers.
 const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest } = require('./lib/ride-common');
 const payouts = require('./lib/payouts');
@@ -26,7 +27,7 @@ exports.handler = async (event) => {
   const site = process.env.APP_SITE_URL || 'https://bagfree.app';
   try {
     let acct = await payouts.accountRow(user.id);
-    if (acct && body.action !== 'earnings') acct = await payouts.refreshAccount(stripe, acct);
+    if (acct && !['earnings', 'standing'].includes(body.action)) acct = await payouts.refreshAccount(stripe, acct);
 
     if (body.action === 'status') {
       return reply(200, { has_account: !!acct, payouts_enabled: !!(acct && acct.payouts_enabled), details_submitted: !!(acct && acct.details_submitted), commission_pct: payouts.commissionPct() });
@@ -59,6 +60,32 @@ exports.handler = async (event) => {
       if (!acct || !acct.details_submitted) return reply(409, { error: 'Finish payout setup first.' });
       const link = await stripe.accounts.createLoginLink(acct.stripe_account_id);
       return reply(200, { url: link.url });
+    }
+
+    if (body.action === 'standing') {
+      const bonus = require('./lib/driver-bonus');
+      const m = bonus.monthRange(0);
+      const st = await bonus.monthStats(user.id, m.start, m.end);
+      const ev = bonus.evaluate(st);
+      const allR = await fetch(`${url}/rest/v1/ride_ratings?driver_user_id=eq.${user.id}&select=stars&order=created_at.desc&limit=200`, { headers: serviceHeaders() });
+      const stars = allR.ok ? (await allR.json()).map((x) => x.stars) : [];
+      const rating = stars.length ? Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 100) / 100 : null;
+      const xr = await fetch(`${url}/rest/v1/driver_extra_payouts?driver_user_id=eq.${user.id}&select=kind,amount_cents`, { headers: serviceHeaders() });
+      const extras = xr.ok ? await xr.json() : [];
+      const tot = (k) => extras.filter((x) => x.kind === k).reduce((a, x) => a + x.amount_cents, 0);
+      // The next tier to chase (the best one not yet reached) and what is still missing.
+      const target = ev.tier === 'gold' ? null : (bonus.TIERS.find((t) => t.id !== ev.tier && (ev.tier === null || t.id === 'gold')) || null);
+      const goal = ev.tier === null ? bonus.TIERS[bonus.TIERS.length - 1] : target;
+      const need = goal ? {
+        tier: goal.id, label: goal.label, pct: goal.pct,
+        rating: goal.min_rating, rides: goal.min_rides, rated: goal.min_rated, accept_pct: goal.min_accept_pct, max_releases: goal.max_releases,
+      } : null;
+      return reply(200, {
+        rating, rated: stars.length, period: m.label,
+        month: { ...st, accept_pct: bonus.acceptPct(st) },
+        tier: ev.tier, projected_bonus_cents: ev.bonus_cents, next: need,
+        tips_cents: tot('tip'), bonus_cents: tot('bonus'),
+      });
     }
 
     if (body.action === 'earnings') {

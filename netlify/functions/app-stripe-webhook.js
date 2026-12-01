@@ -105,6 +105,16 @@ exports.handler = async (event) => {
   // so ensureRideFromPaymentIntent skips them.)
   if (stripeEvent.type === 'payment_intent.succeeded') {
     const pi = stripeEvent.data.object;
+    if (pi.metadata && pi.metadata.type === 'ride_tip' && pi.metadata.driver_user_id) {
+      try {
+        const { url } = envCfg();
+        await fetch(`${url}/rest/v1/driver_extra_payouts?on_conflict=ride_id`, {
+          method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' }),
+          body: JSON.stringify({ driver_user_id: pi.metadata.driver_user_id, kind: 'tip', ride_id: pi.metadata.ride_id, amount_cents: pi.amount_received || pi.amount, source_payment_intent: pi.id }) });
+        await require('./lib/payouts').settle(pi.metadata.driver_user_id);
+        require('./lib/push').sendPush(pi.metadata.driver_user_id, { title: 'You got a tip', body: `A rider tipped you $${((pi.amount_received || pi.amount) / 100).toFixed(2)}.`, data: { type: 'driver_payout' } }).catch(() => {});
+      } catch (e) { console.error('app-stripe-webhook could not record tip', e); return { statusCode: 500, body: 'Could not record tip' }; }
+    }
     if (pi.metadata && pi.metadata.type === 'ride') {
       await referrals.recordFingerprint(stripe, pi.id, pi.metadata.user_id);
       try {
