@@ -1,6 +1,8 @@
 // Admin only: review driver applications.
 // POST {}                                   -> { is_admin, applications: [...] }  (pending first)
-// POST { id, background_check: true }     -> { ok, status, invitation_url }  (starts a Checkr check; the applicant gets Checkr's invitation)
+// POST { id, background_check: true }     -> { ok, status, ... }  Approves the applicant for the check. With a fee
+//   (APP_BG_FEE_CENTS, default $54.99) status is 'fee_due' until they pay; then Checkr starts automatically.
+//   Calling it again once status is 'fee_paid' retries starting the check.
 // POST { id, view: 'license'|'insurance' }   -> { url }  (link to the uploaded photo, valid 5 minutes)
 // POST { id, decision: 'approve'|'reject', note? } -> { ok: true }
 // Approving creates the driver record (vehicle, plate, phone) linked to the applicant's account.
@@ -9,6 +11,7 @@
 const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest } = require('./lib/ride-common');
 const { sendPush } = require('./lib/push');
 const checkr = require('./lib/checkr');
+const bg = require('./lib/bg-check');
 
 exports.handler = async (event) => {
   const pre = preflight(event);
@@ -38,28 +41,24 @@ exports.handler = async (event) => {
     if (['invited', 'pending', 'clear', 'consider', 'suspended'].includes(app.bg_status)) {
       return reply(200, { ok: true, status: app.bg_status, invitation_url: app.bg_invitation_url || null });
     }
-    try {
-      // The applicant's sign-in email: Checkr emails them the invitation.
-      const ur = await fetch(`${url}/auth/v1/admin/users/${app.user_id}`, { headers: serviceHeaders() });
-      const email = ur.ok ? (await ur.json()).email : null;
-      if (!email) return reply(409, { error: 'This applicant has no email on their account.' });
-      let candidateId = app.bg_candidate_id;
-      if (!candidateId) {
-        const parts = String(app.full_name).trim().split(/\s+/);
-        const cand = await checkr.call('POST', '/candidates', {
-          email, first_name: parts[0], last_name: parts.slice(1).join(' ') || parts[0],
-          custom_id: app.id,
-        });
-        candidateId = cand.id;
-      }
-      const inv = await checkr.call('POST', '/invitations', { candidate_id: candidateId, package: checkr.pkg(), tags: ['bagfree-driver'] });
+    const fee = bg.feeCents();
+    // Step 1: after reviewing the documents, the admin approves the applicant for the check. If there is
+    // a fee, the applicant now has to pay it; the check starts automatically when Stripe confirms.
+    if (fee > 0 && app.bg_status !== 'fee_paid') {
+      if (app.bg_status === 'fee_due') return reply(200, { ok: true, status: 'fee_due', fee_cents: fee });
       await fetch(`${url}/rest/v1/driver_applications?id=eq.${id}`, {
         method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }),
-        body: JSON.stringify({ bg_status: 'invited', bg_candidate_id: candidateId, bg_invitation_id: inv.id, bg_invitation_url: inv.invitation_url || null, bg_report_id: null, bg_updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ bg_status: 'fee_due', bg_fee_cents: fee, bg_updated_at: new Date().toISOString() }),
       });
-      await sendPush(app.user_id, { title: 'Complete your background check', body: 'Open your driver application to finish the secure check with Checkr.', data: { type: 'driver_decision' } });
-      return reply(200, { ok: true, status: 'invited', invitation_url: inv.invitation_url || null });
+      await sendPush(app.user_id, { title: 'You passed our first review', body: `Pay the $${(fee / 100).toFixed(2)} background check fee in your driver application to continue.`, data: { type: 'driver_decision' } });
+      return reply(200, { ok: true, status: 'fee_due', fee_cents: fee });
+    }
+    // Fee not needed, or already paid (this is also the retry when starting the check failed after payment).
+    try {
+      const out = await bg.startCheck(app);
+      return reply(200, { ok: true, ...out });
     } catch (e) {
+      if (e.code === 'NO_EMAIL') return reply(409, { error: e.message });
       console.error('background_check failed', e.message, e.detail || '');
       return reply(502, { error: `Checkr: ${e.message}` });
     }
@@ -132,6 +131,7 @@ exports.handler = async (event) => {
   return reply(200, {
     is_admin: true,
     bg_required: checkr.configured(),
+    bg_fee_cents: bg.feeCents(),
     applications: list.map(({ license_path, insurance_path, ...x }) => ({ ...x, has_license_file: !!license_path, has_insurance_file: !!insurance_path })),
   });
 };

@@ -12,6 +12,9 @@
 const Stripe = require('stripe');
 const { env, dbConfigured, ensureRideFromSession, ensureRideFromPaymentIntent } = require('./lib/ride-common');
 const { setMembership } = require('./lib/membership-stripe');
+const { env: envCfg, serviceHeaders } = require('./lib/ride-common');
+const bgCheck = require('./lib/bg-check');
+const checkrLib = require('./lib/checkr');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method not allowed' };
@@ -44,6 +47,26 @@ exports.handler = async (event) => {
       } catch (e) {
         console.error('app-stripe-webhook could not grant membership', e);
         return { statusCode: 500, body: 'Could not grant membership' };
+      }
+    }
+    if (session.metadata && session.metadata.type === 'driver_bg_fee' && session.payment_status === 'paid') {
+      try {
+        // Fee paid: mark it (once), then start the Checkr check right away.
+        const { url } = envCfg();
+        const up = await fetch(`${url}/rest/v1/driver_applications?id=eq.${encodeURIComponent(session.metadata.application_id)}&bg_status=eq.fee_due`, {
+          method: 'PATCH',
+          headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+          body: JSON.stringify({ bg_status: 'fee_paid', bg_fee_paid_at: new Date().toISOString(), bg_updated_at: new Date().toISOString() }),
+        });
+        const app = up.ok ? (await up.json())[0] : null;
+        if (!up.ok) throw new Error('could not record fee ' + up.status);
+        if (app && checkrLib.configured()) {
+          try { await bgCheck.startCheck(app); }
+          catch (e) { console.error('bg fee paid but Checkr start failed (admin can retry)', e.message); }
+        }
+      } catch (e) {
+        console.error('app-stripe-webhook could not record background fee', e);
+        return { statusCode: 500, body: 'Could not record fee' };
       }
     }
     if (session.metadata && session.metadata.type === 'ride') {
