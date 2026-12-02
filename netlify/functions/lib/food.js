@@ -8,7 +8,8 @@ async function settings() {
   const r = await fetch(`${url}/rest/v1/food_settings?select=key,value`, { headers: serviceHeaders() });
   const out = { restaurant_commission_pct: 10, base_delivery_cents: 299, per_km_beyond_3_cents: 50, max_delivery_cents: 999,
     service_fee_pct: 8, min_order_cents: 800, ordering_enabled: 0, accept_window_seconds: 300,
-    driver_base_cents: 250, driver_per_km_cents: 60, assign_window_minutes: 25 };
+    driver_base_cents: 250, driver_per_km_cents: 60, assign_window_minutes: 25,
+    small_order_threshold_cents: 1500, small_order_fee_cents: 200 };
   if (r.ok) for (const x of await r.json()) out[x.key] = Number(x.value);
   return out;
 }
@@ -33,9 +34,10 @@ function driverPay(s, distKm) { return Math.round(s.driver_base_cents + s.driver
 function price(s, subtotal, distKm, memberPct) {
   const delivery = deliveryFee(s, distKm);
   const service = Math.round(subtotal * s.service_fee_pct / 100);
+  const small = subtotal < s.small_order_threshold_cents ? s.small_order_fee_cents : 0;
   const discount = Math.round((delivery + service) * (memberPct || 0) / 100);
-  return { subtotal_cents: subtotal, delivery_fee_cents: delivery, service_fee_cents: service, member_discount_cents: discount,
-    total_cents: subtotal + delivery + service - discount, commission_cents: Math.round(subtotal * s.restaurant_commission_pct / 100) };
+  return { subtotal_cents: subtotal, delivery_fee_cents: delivery, service_fee_cents: service, small_order_fee_cents: small, member_discount_cents: discount,
+    total_cents: subtotal + delivery + service + small - discount, commission_cents: Math.round(subtotal * s.restaurant_commission_pct / 100) };
 }
 
 // Cancels an order that is still in [allowed] statuses and refunds the payment in full. The status flips first

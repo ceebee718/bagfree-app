@@ -122,6 +122,16 @@ exports.handler = async (event) => {
         }
       } catch (e) { console.error('app-stripe-webhook could not place food order', e); return { statusCode: 500, body: 'Could not place order' }; }
     }
+    if (pi.metadata && pi.metadata.type === 'food_tip' && pi.metadata.driver_user_id) {
+      try {
+        const { url } = envCfg();
+        await fetch(`${url}/rest/v1/driver_extra_payouts`, {
+          method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+          body: JSON.stringify({ driver_user_id: pi.metadata.driver_user_id, kind: 'tip', food_order_id: pi.metadata.food_order_id, amount_cents: pi.amount_received || pi.amount, source_payment_intent: pi.id }) });
+        await require('./lib/payouts').settle(pi.metadata.driver_user_id);
+        require('./lib/push').sendPush(pi.metadata.driver_user_id, { title: 'You got a tip', body: `A customer tipped you $${((pi.amount_received || pi.amount) / 100).toFixed(2)}.`, data: { type: 'driver_payout' } }).catch(() => {});
+      } catch (e) { console.error('app-stripe-webhook could not record food tip', e); return { statusCode: 500, body: 'Could not record tip' }; }
+    }
     if (pi.metadata && pi.metadata.type === 'ride_tip' && pi.metadata.driver_user_id) {
       try {
         const { url } = envCfg();

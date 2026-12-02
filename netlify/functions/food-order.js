@@ -1,7 +1,9 @@
 // Customer: price and pay for a partner-restaurant order. Header: Authorization: Bearer <app sign-in token>
 // POST { action: 'quote'|'pay', restaurant_id, items: [{ id, qty }], delivery: { label, lat, lng }, note? }
-//  quote -> { subtotal_cents, delivery_fee_cents, service_fee_cents, member_discount_cents, total_cents, min_order_cents }
+//  quote -> { subtotal_cents, delivery_fee_cents, service_fee_cents, small_order_fee_cents, member_discount_cents, total_cents, min_order_cents }
 //  pay   -> { order_number, client_secret, publishable_key, customer_id?, ephemeral_key?, ...totals }  (open Stripe's payment sheet)
+// POST { action: 'tip_status', order_number } -> { can_tip, tip_cents }
+// POST { action: 'tip', order_number, tip_cents } -> { client_secret, publishable_key, customer_id?, ephemeral_key? }  (100% to the driver, after delivery)
 // Prices are always worked out here from the restaurant's real menu; the app only sends item ids and quantities.
 // The restaurant only sees the order after Stripe confirms payment (app-stripe-webhook.js).
 const Stripe = require('stripe');
@@ -23,6 +25,37 @@ exports.handler = async (event) => {
   const { url, stripe: stripeKey } = env();
   const json = { 'Content-Type': 'application/json' };
   const get = async (q) => { const r = await fetch(`${url}/rest/v1/${q}`, { headers: serviceHeaders() }); return r.ok ? r.json() : []; };
+
+  if (body.action === 'tip_status' || body.action === 'tip') {
+    const num = String(body.order_number || '').slice(0, 20);
+    const o = (await get(`food_orders?order_number=eq.${encodeURIComponent(num)}&user_id=eq.${user.id}&select=id,status,driver_user_id,delivered_at&limit=1`))[0];
+    if (!o) return reply(404, { error: 'Order not found.' });
+    const done = (await get(`driver_extra_payouts?food_order_id=eq.${o.id}&kind=eq.tip&select=amount_cents&limit=1`))[0];
+    const recent = o.delivered_at && Date.now() - new Date(o.delivered_at).getTime() < 7 * 86400000;
+    const can = o.status === 'delivered' && !!o.driver_user_id && !done && recent;
+    if (body.action === 'tip_status') return reply(200, { can_tip: can, tip_cents: done ? done.amount_cents : 0 });
+    const cents = Math.round(Number(body.tip_cents));
+    if (!can) return reply(409, { error: 'This order can no longer be tipped.' });
+    if (!(cents >= 100 && cents <= 10000)) return reply(400, { error: 'Tips are $1 to $100.' });
+    const publishable = process.env.APP_STRIPE_PUBLISHABLE_KEY;
+    if (!stripeKey || !publishable) return reply(500, { error: 'Tips are not available right now.' });
+    const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' });
+    let customer = null, ephemeral = null;
+    try {
+      customer = await customerFor(stripe, user);
+      ephemeral = (await stripe.ephemeralKeys.create({ customer }, { apiVersion: '2024-06-20' })).secret;
+    } catch (e) { customer = null; ephemeral = null; }
+    try {
+      const pi = await stripe.paymentIntents.create({ amount: cents, currency: 'usd', ...(customer ? { customer } : {}), automatic_payment_methods: { enabled: true },
+        description: `BagFree tip for food order ${num}`, statement_descriptor_suffix: 'BAGFREE TIP',
+        metadata: { type: 'food_tip', food_order_id: o.id, order_number: num, user_id: user.id, driver_user_id: o.driver_user_id } },
+        { idempotencyKey: `foodtip-${o.id}-${cents}-${Math.floor(Date.now() / 600000)}` });
+      return reply(200, { client_secret: pi.client_secret, publishable_key: publishable, ...(customer && ephemeral ? { customer_id: customer, ephemeral_key: ephemeral } : {}) });
+    } catch (e) {
+      console.error('food tip failed', e.message);
+      return reply(502, { error: 'Could not start the tip payment.' });
+    }
+  }
 
   const action = body.action === 'pay' ? 'pay' : 'quote';
   const rid = String(body.restaurant_id || '').replace(/^bf_/, '');

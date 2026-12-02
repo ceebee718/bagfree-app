@@ -98,15 +98,29 @@ exports.handler = async (event) => {
         const rr = await fetch(`${url}/rest/v1/rides?id=in.(${ids.join(',')})&select=id,ride_number,pickup,dropoff`, { headers: serviceHeaders() });
         for (const r of (rr.ok ? await rr.json() : [])) ridesById[r.id] = r;
       }
-      const sum = (f) => rows.filter(f).reduce((a, x) => a + x.net_cents, 0);
+      const fe = await fetch(`${url}/rest/v1/driver_food_earnings?driver_user_id=eq.${user.id}&select=order_id,amount_cents,status,created_at&order=created_at.desc&limit=100`, { headers: serviceHeaders() });
+      const foodRows = fe.ok ? await fe.json() : [];
+      let foodById = {}, restNames = {};
+      if (foodRows.length) {
+        const fo = await fetch(`${url}/rest/v1/food_orders?id=in.(${foodRows.slice(0, 30).map((x) => x.order_id).join(',')})&select=id,order_number,delivery_label,restaurant_id`, { headers: serviceHeaders() });
+        for (const o of (fo.ok ? await fo.json() : [])) foodById[o.id] = o;
+        const rids = [...new Set(Object.values(foodById).map((o) => o.restaurant_id))];
+        if (rids.length) {
+          const rn = await fetch(`${url}/rest/v1/restaurants?id=in.(${rids.join(',')})&select=id,name`, { headers: serviceHeaders() });
+          for (const r of (rn.ok ? await rn.json() : [])) restNames[r.id] = r.name;
+        }
+      }
+      const foodItems = foodRows.slice(0, 30).map((x) => { const o = foodById[x.order_id] || {};
+        return { ride_number: o.order_number || '', pickup: restNames[o.restaurant_id] || 'Food delivery', dropoff: o.delivery_label || '', net_cents: x.amount_cents, gross_cents: x.amount_cents, status: x.status, at: x.created_at }; });
+      const sum = (f) => rows.filter(f).reduce((a, x) => a + x.net_cents, 0) + foodRows.filter(f).reduce((a, x) => a + (x.amount_cents || 0), 0);
       const acctNow = await payouts.accountRow(user.id);
       return reply(200, {
         has_account: !!acctNow, payouts_enabled: !!(acctNow && acctNow.payouts_enabled), commission_pct: payouts.commissionPct(),
         pending_cents: sum((x) => x.status !== 'paid'), paid_cents: sum((x) => x.status === 'paid'),
-        items: rows.slice(0, 30).map((x) => ({
+        items: [...foodItems, ...rows.slice(0, 30).map((x) => ({
           ride_number: (ridesById[x.ride_id] || {}).ride_number || '', pickup: (ridesById[x.ride_id] || {}).pickup || '', dropoff: (ridesById[x.ride_id] || {}).dropoff || '',
           net_cents: x.net_cents, gross_cents: x.gross_cents, status: x.status, at: x.created_at,
-        })),
+        }))].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 40),
       });
     }
     return reply(400, { error: 'Unknown action' });
