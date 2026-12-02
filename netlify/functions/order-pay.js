@@ -27,7 +27,7 @@ exports.handler = async (event) => {
 
   try {
     const r = await fetch(`${url}/rest/v1/orders?order_number=eq.${encodeURIComponent(num)}&user_id=eq.${user.id}` +
-      `&select=id,order_number,total_cents,currency,payment_status,service_label,stripe_payment_intent,placed_at`, { headers: serviceHeaders() });
+      `&select=id,order_number,total_cents,currency,payment_status,service_label,stripe_payment_intent,placed_at,unreturned_fee_cents`, { headers: serviceHeaders() });
     const o = r.ok ? (await r.json())[0] : null;
     if (!o) return reply(404, { error: 'Order not found.' });
     const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' });
@@ -63,6 +63,8 @@ exports.handler = async (event) => {
     if (!pi) {
       pi = await stripe.paymentIntents.create({
         amount: o.total_cents, currency: o.currency || 'usd', ...(customer ? { customer } : {}), automatic_payment_methods: { enabled: true },
+        // Rentals: keep the card on file so unreturned items can be charged later (the customer is told at checkout).
+        ...(customer && o.service_label === 'Second Journey' && o.unreturned_fee_cents > 0 ? { setup_future_usage: 'off_session' } : {}),
         ...(user.email ? { receipt_email: user.email } : {}),
         description: `BagFree ${o.service_label || 'order'} ${o.order_number}`.slice(0, 300), statement_descriptor_suffix: 'BAGFREE',
         metadata: { type: 'app_order', order_id: o.id, order_number: o.order_number, user_id: user.id },

@@ -12,7 +12,10 @@ async function markPaid(stripe, pi) {
   if (!id) return 'missing';
   const up = await fetch(`${url}/rest/v1/orders?id=eq.${encodeURIComponent(id)}&payment_status=eq.unpaid`, {
     method: 'PATCH', headers: serviceHeaders({ ...JSON_H, Prefer: 'return=representation' }),
-    body: JSON.stringify({ payment_status: 'paid', paid_at: new Date().toISOString(), stripe_payment_intent: pi.id, updated_at: new Date().toISOString() }) });
+    body: JSON.stringify({ payment_status: 'paid', paid_at: new Date().toISOString(), stripe_payment_intent: pi.id, updated_at: new Date().toISOString(),
+      // Kept so an unreturned Second Journey rental can be charged later (only set when the card was saved for that).
+      ...(typeof pi.customer === 'string' ? { stripe_customer: pi.customer } : {}),
+      ...(typeof pi.payment_method === 'string' ? { stripe_payment_method: pi.payment_method } : {}) }) });
   if (!up.ok) throw new Error('mark paid ' + up.status + ' ' + (await up.text()));
   const rows = await up.json();
   if (rows.length) {
