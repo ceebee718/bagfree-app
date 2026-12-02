@@ -71,3 +71,6 @@
 
 [functions."driver-bonus"]
   schedule = "0 14 1 * *"
+
+[functions."food-expire"]
+  schedule = "* * * * *"

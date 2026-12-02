@@ -105,6 +105,23 @@ exports.handler = async (event) => {
   // so ensureRideFromPaymentIntent skips them.)
   if (stripeEvent.type === 'payment_intent.succeeded') {
     const pi = stripeEvent.data.object;
+    if (pi.metadata && pi.metadata.type === 'food_order' && pi.metadata.order_id) {
+      try {
+        const { url } = envCfg();
+        const food = require('./lib/food');
+        const st = await food.settings();
+        const up = await fetch(`${url}/rest/v1/food_orders?id=eq.${encodeURIComponent(pi.metadata.order_id)}&status=eq.awaiting_payment`, {
+          method: 'PATCH', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+          body: JSON.stringify({ status: 'placed', placed_at: new Date().toISOString(), accept_by: new Date(Date.now() + st.accept_window_seconds * 1000).toISOString(), updated_at: new Date().toISOString() }) });
+        const order = up.ok ? (await up.json())[0] : null;
+        if (order) {
+          const { sendPush } = require('./lib/push');
+          const owner = await food.ownerOf(order.restaurant_id);
+          if (owner) await sendPush(owner.owner_user_id, { title: 'New order!', body: `${order.order_number} · $${(order.subtotal_cents / 100).toFixed(2)} in food. Accept it within ${Math.round(st.accept_window_seconds / 60)} minutes.`, data: { type: 'restaurant_order' } });
+          await sendPush(order.user_id, { title: 'Order sent', body: `Waiting for ${owner ? owner.name : 'the restaurant'} to accept.`, data: { type: 'food_order', order_number: order.order_number } });
+        }
+      } catch (e) { console.error('app-stripe-webhook could not place food order', e); return { statusCode: 500, body: 'Could not place order' }; }
+    }
     if (pi.metadata && pi.metadata.type === 'ride_tip' && pi.metadata.driver_user_id) {
       try {
         const { url } = envCfg();
