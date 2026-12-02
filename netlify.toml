@@ -77,3 +77,6 @@
 
 [functions."food-dispatch"]
   schedule = "* * * * *"
+
+[functions."order-expire"]
+  schedule = "*/10 * * * *"

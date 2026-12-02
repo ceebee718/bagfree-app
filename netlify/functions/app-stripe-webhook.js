@@ -105,6 +105,10 @@ exports.handler = async (event) => {
   // so ensureRideFromPaymentIntent skips them.)
   if (stripeEvent.type === 'payment_intent.succeeded') {
     const pi = stripeEvent.data.object;
+    if (pi.metadata && pi.metadata.type === 'app_order' && pi.metadata.order_id) {
+      try { await require('./lib/app-orders').markPaid(stripe, pi); }
+      catch (e) { console.error('app-stripe-webhook could not mark order paid', e); return { statusCode: 500, body: 'Could not record payment' }; }
+    }
     if (pi.metadata && pi.metadata.type === 'food_order' && pi.metadata.order_id) {
       try {
         const { url } = envCfg();

@@ -67,7 +67,7 @@ exports.handler = async (event) => {
   const statuses = 'orderConfirmed,preparingClothing,readyForPickup,pickedUp,outForDelivery,arrivedAtDestination';
   const url =
     `${SUPABASE_URL}/rest/v1/orders` +
-    `?status=in.(${statuses})` +
+    `?status=in.(${statuses})&payment_status=eq.paid` +
     `&select=order_number,status,service_label,location_label,delivery_address,placed_at` +
     `&order=placed_at.desc&limit=40`;
 
