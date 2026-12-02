@@ -70,6 +70,8 @@ async function onDelivered(order) {
       await payouts.settle(order.driver_user_id);
     }
     await settleRestaurant(order.restaurant_id);
+    // Points on what the customer paid, once the food actually arrived.
+    await require('./points').awardSpendPoints(order.user_id, order.total_cents, `food:${order.order_number}`, `food:${order.id}:earn`);
   } catch (e) { console.error('food onDelivered failed', e); }
 }
 

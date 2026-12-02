@@ -3,7 +3,7 @@ const { env, serviceHeaders, memberPerks } = require('./ride-common');
 
 async function rules() {
   const { url } = env();
-  const d = { rider_points_per_dollar: 2, driver_points_per_ride: 25, driver_points_per_dollar: 1 };
+  const d = { rider_points_per_dollar: 2, driver_points_per_ride: 25, driver_points_per_dollar: 1, order_points_per_dollar: 2 };
   try {
     const r = await fetch(`${url}/rest/v1/points_rules?select=key,value`, { headers: serviceHeaders() });
     if (r.ok) for (const x of await r.json()) if (x.key in d && Number.isFinite(Number(x.value))) d[x.key] = Number(x.value);
@@ -38,4 +38,16 @@ async function awardRidePoints(ride) {
   } catch (e) { console.error('awardRidePoints failed', e); }
 }
 
-module.exports = { awardRidePoints };
+// Points on money actually spent on an order (Valet, Shop, Second Journey, partner food).
+// cents = what the customer paid; ref/key make it safe to call twice. Never throws.
+async function awardSpendPoints(userId, cents, ref, key) {
+  try {
+    const dollars = Math.max(0, Number(cents) || 0) / 100;
+    if (!userId || !(dollars > 0)) return;
+    const k = await rules();
+    const perks = await memberPerks(userId);
+    await award(userId, Math.floor(dollars * k.order_points_per_dollar * perks.points_mult), 'purchase', ref, key, { paid_cents: cents });
+  } catch (e) { console.error('awardSpendPoints failed', e); }
+}
+
+module.exports = { awardRidePoints, awardSpendPoints };

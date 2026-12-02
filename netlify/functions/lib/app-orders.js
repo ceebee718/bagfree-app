@@ -1,6 +1,7 @@
 // Shop / Valet / Second Journey / non-partner food orders (rows in `orders`): payment bookkeeping.
 // place_order creates the order as payment_status 'unpaid'; it becomes 'paid' only here, after Stripe confirms.
 const { env, serviceHeaders } = require('./ride-common');
+const { awardSpendPoints } = require('./points');
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -21,6 +22,8 @@ async function markPaid(stripe, pi) {
   if (rows.length) {
     await fetch(`${url}/rest/v1/order_events`, { method: 'POST', headers: serviceHeaders({ ...JSON_H, Prefer: 'return=minimal' }),
       body: JSON.stringify({ order_id: id, status: rows[0].status || 'orderPlaced', description: 'Payment received' }) });
+    // Points on what was actually paid (once per order; the key makes a repeat harmless).
+    await awardSpendPoints(rows[0].user_id, rows[0].total_cents, `order:${rows[0].order_number}`, `order:${id}:earn`);
     return 'paid';
   }
   const cur = await fetch(`${url}/rest/v1/orders?id=eq.${encodeURIComponent(id)}&select=payment_status,stripe_payment_intent`, { headers: serviceHeaders() });
