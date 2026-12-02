@@ -1,5 +1,6 @@
 // Admin only: Second Journey returns coming back.
 // POST {}                                   -> { is_admin, returns: [{ order_number, delivery_address, location_label, return_date, return_method, return_window, return_note, overdue }] }  (soonest first)
+// Rentals the customer never scheduled a return for are listed too (unscheduled: true), due on the date set when they paid.
 // POST { order_number, action: 'received' } -> { ok }   (marks it returned and tells the customer)
 // POST { order_number, action: 'charge_unreturned' } -> { ok, charged_cents }  (only after the return date plus the grace period; charges the card saved at checkout)
 // Each row also carries unreturned_fee_cents, can_charge and charge_after (when charging becomes allowed).
@@ -24,7 +25,7 @@ exports.handler = async (event) => {
   if (body.action === 'received') {
     const num = String(body.order_number || '');
     if (!/^BF-\d+$/.test(num)) return reply(400, { error: 'Bad order number' });
-    const r = await fetch(`${url}/rest/v1/orders?order_number=eq.${encodeURIComponent(num)}&return_status=eq.scheduled`, {
+    const r = await fetch(`${url}/rest/v1/orders?order_number=eq.${encodeURIComponent(num)}&return_status=in.(scheduled,none)`, {
       method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=representation' }),
       body: JSON.stringify({ return_status: 'returned', returned_at: new Date().toISOString(), updated_at: new Date().toISOString() }) });
     const row = r.ok ? (await r.json())[0] : null;
@@ -46,14 +47,15 @@ exports.handler = async (event) => {
     if (!/^BF-\d+$/.test(num)) return reply(400, { error: 'Bad order number' });
     const { stripe: stripeKey } = env();
     if (!stripeKey) return reply(500, { error: 'Payments are not configured on the server' });
-    const r = await fetch(`${url}/rest/v1/orders?order_number=eq.${encodeURIComponent(num)}&select=id,user_id,status,return_status,return_date,unreturned_fee_cents,stripe_customer,stripe_payment_method,unreturned_charged_at,currency`, { headers: serviceHeaders() });
+    const r = await fetch(`${url}/rest/v1/orders?order_number=eq.${encodeURIComponent(num)}&select=id,user_id,status,return_status,return_date,return_due_at,unreturned_fee_cents,stripe_customer,stripe_payment_method,unreturned_charged_at,currency`, { headers: serviceHeaders() });
     const o = r.ok ? (await r.json())[0] : null;
     if (!o) return reply(404, { error: 'Order not found.' });
-    if (o.return_status !== 'scheduled' || !o.return_date) return reply(409, { error: 'Only a scheduled return that has not come back can be charged.' });
+    const dueIso = o.return_date || o.return_due_at;
+    if (!['scheduled', 'none'].includes(o.return_status) || !dueIso) return reply(409, { error: 'Only a rental that has not come back can be charged.' });
     if (o.unreturned_charged_at) return reply(409, { error: 'Already charged.' });
     if (!(o.unreturned_fee_cents > 0)) return reply(409, { error: 'No replacement value is set for these items.' });
     if (!o.stripe_customer || !o.stripe_payment_method) return reply(409, { error: 'No card was saved for this order.' });
-    const after = new Date(o.return_date).getTime() + 12 * 3600 * 1000 + (await graceDays()) * 24 * 3600 * 1000;
+    const after = new Date(dueIso).getTime() + 12 * 3600 * 1000 + (await graceDays()) * 24 * 3600 * 1000;
     if (Date.now() < after) return reply(409, { error: 'Still inside the grace period.' });
     const stripe = new Stripe(stripeKey, { apiVersion: '2024-06-20' });
     let pi;
@@ -76,15 +78,17 @@ exports.handler = async (event) => {
     return reply(200, { ok: true, charged_cents: o.unreturned_fee_cents });
   }
 
-  const r = await fetch(`${url}/rest/v1/orders?return_status=eq.scheduled&select=order_number,delivery_address,location_label,return_date,return_method,return_window,return_note,unreturned_fee_cents,stripe_payment_method&order=return_date.asc&limit=200`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/orders?or=(return_status.eq.scheduled,and(return_status.eq.none,return_due_at.not.is.null,unreturned_fee_cents.gt.0,payment_status.eq.paid,service_label.eq.Second%20Journey))&select=order_number,delivery_address,location_label,return_date,return_due_at,return_status,return_method,return_window,return_note,unreturned_fee_cents,stripe_payment_method&limit=200`, { headers: serviceHeaders() });
   const rows = r.ok ? await r.json() : [];
   const now = Date.now();
   const grace = await graceDays();
+  const dueOf = (x) => x.return_date || x.return_due_at;
+  rows.sort((a, b) => new Date(dueOf(a)) - new Date(dueOf(b)));
   return reply(200, { is_admin: true, grace_days: grace, returns: rows.map((x) => {
-    const due = x.return_date ? new Date(x.return_date).getTime() + 12 * 3600 * 1000 : null;
+    const due = dueOf(x) ? new Date(dueOf(x)).getTime() + 12 * 3600 * 1000 : null;
     const chargeAfter = due == null ? null : due + grace * 24 * 3600 * 1000;
     const { stripe_payment_method: pm, ...rest } = x;
-    return { ...rest, overdue: due != null && due < now, charge_after: chargeAfter ? new Date(chargeAfter).toISOString() : null,
+    return { ...rest, return_date: dueOf(x), unscheduled: x.return_status === 'none', overdue: due != null && due < now, charge_after: chargeAfter ? new Date(chargeAfter).toISOString() : null,
       can_charge: chargeAfter != null && now >= chargeAfter && x.unreturned_fee_cents > 0 && !!pm };
   }) });
 };
