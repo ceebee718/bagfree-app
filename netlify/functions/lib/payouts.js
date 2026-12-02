@@ -89,6 +89,23 @@ async function settle(driverUid) {
         await patch({ status: 'failed', error: String(err.message).slice(0, 200) });
       }
     }
+    // Food delivery pay waiting for this driver.
+    const fr = await fetch(`${url}/rest/v1/driver_food_earnings?driver_user_id=eq.${driverUid}&status=in.(pending,failed)&select=id,amount_cents,source_payment_intent&order=created_at.asc&limit=50`, { headers: serviceHeaders() });
+    for (const x of (fr.ok ? await fr.json() : [])) {
+      const patchF = (b) => fetch(`${url}/rest/v1/driver_food_earnings?id=eq.${x.id}`, { method: 'PATCH', headers: serviceHeaders({ ...JSON_H, Prefer: 'return=minimal' }), body: JSON.stringify(b) });
+      try {
+        const charge = x.source_payment_intent ? await chargeIdFor(stripe, x.source_payment_intent) : null;
+        const t = await stripe.transfers.create({
+          amount: x.amount_cents, currency: 'usd', destination: acct.stripe_account_id,
+          ...(charge ? { source_transaction: charge } : {}), metadata: { type: 'driver_food_delivery', earning_id: x.id },
+        }, { idempotencyKey: `foodearn-${x.id}` });
+        await patchF({ status: 'paid', transfer_id: t.id, error: null, paid_at: new Date().toISOString() });
+        paid++; total += x.amount_cents;
+      } catch (err) {
+        console.error('food earning transfer failed', x.id, err.message);
+        await patchF({ status: 'failed', error: String(err.message).slice(0, 200) });
+      }
+    }
     // Tips and monthly bonuses waiting for this driver.
     const xr = await fetch(`${url}/rest/v1/driver_extra_payouts?driver_user_id=eq.${driverUid}&status=in.(pending,failed)&select=id,kind,amount_cents,source_payment_intent&order=created_at.asc&limit=50`, { headers: serviceHeaders() });
     for (const x of (xr.ok ? await xr.json() : [])) {
@@ -132,4 +149,4 @@ async function onRideCompleted(ride) {
   } catch (e) { console.error('onRideCompleted failed', e); }
 }
 
-module.exports = { commissionPct, stripeClient, accountRow, refreshAccount, settle, onRideCompleted };
+module.exports = { commissionPct, stripeClient, accountRow, refreshAccount, chargeIdFor, settle, onRideCompleted };

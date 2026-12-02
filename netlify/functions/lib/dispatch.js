@@ -25,13 +25,14 @@ async function get(q) {
 async function candidates(ride) {
   if (!Number.isFinite(ride.pickup_lat) || !Number.isFinite(ride.pickup_lng)) return [];
   const since = new Date(Date.now() - FRESH_MS).toISOString();
-  const [presence, drivers, busy] = await Promise.all([
+  const [presence, drivers, busyRides, busyFood] = await Promise.all([
     get(`driver_presence?updated_at=gte.${encodeURIComponent(since)}&select=driver_name,lat,lng&limit=300`),
     get('drivers?on_duty=eq.true&active=eq.true&user_id=not.is.null&select=name,user_id&limit=300'),
     get('rides?status=in.(driverAssigned,arriving,pickedUp,inProgress)&select=driver_name&limit=300'),
+    get('food_orders?status=in.(accepted,ready,pickedUp)&driver_name=not.is.null&select=driver_name&limit=300'),
   ]);
   const byName = new Map(drivers.map((d) => [d.name, d]));
-  const taken = new Set(busy.map((r) => r.driver_name));
+  const taken = new Set([...busyRides, ...busyFood].map((r) => r.driver_name));
   const tried = new Set(ride.offer_tried || []);
   const here = { lat: ride.pickup_lat, lng: ride.pickup_lng };
   return presence

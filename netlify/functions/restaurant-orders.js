@@ -26,11 +26,11 @@ exports.handler = async (event) => {
   if (!mine) return reply(403, { error: 'You do not have a restaurant on BagFree.' });
 
   if (body.action === 'list' || !body.action) {
-    const orders = await get(`food_orders?restaurant_id=eq.${mine.id}&status=neq.awaiting_payment&select=id,order_number,status,subtotal_cents,commission_cents,note,prep_minutes,accept_by,placed_at,accepted_at,ready_at,created_at&order=created_at.desc&limit=40`);
+    const orders = await get(`food_orders?restaurant_id=eq.${mine.id}&status=neq.awaiting_payment&select=id,order_number,status,subtotal_cents,commission_cents,note,prep_minutes,accept_by,placed_at,accepted_at,ready_at,driver_name,created_at&order=created_at.desc&limit=40`);
     const ids = orders.map((o) => o.id);
     const its = ids.length ? await get(`food_order_items?order_id=in.(${ids.join(',')})&select=order_id,name,qty`) : [];
     return reply(200, { restaurant: mine.name, orders: orders.map((o) => ({
-      ...o, you_receive_cents: o.subtotal_cents - o.commission_cents, items: its.filter((i) => i.order_id === o.id).map((i) => ({ name: i.name, qty: i.qty })) })) });
+      ...o, driver_first: o.driver_name ? String(o.driver_name).split(' ')[0] : null, driver_name: undefined, you_receive_cents: o.subtotal_cents - o.commission_cents, items: its.filter((i) => i.order_id === o.id).map((i) => ({ name: i.name, qty: i.qty })) })) });
   }
 
   const id = String(body.id || '');
@@ -42,7 +42,13 @@ exports.handler = async (event) => {
 
   if (body.action === 'accept') {
     const prep = Math.min(90, Math.max(5, Math.round(Number(body.prep_minutes) || mine.prep_minutes || 20)));
-    const row = await patch('status=eq.placed', { status: 'accepted', prep_minutes: prep, accepted_at: new Date().toISOString() });
+    const st = await food.settings();
+    const ord = (await get(`food_orders?id=eq.${id}&select=distance_km&limit=1`))[0] || {};
+    const now = Date.now();
+    const dispatchAt = new Date(now + Math.max(0, prep - 10) * 60000);
+    const row = await patch('status=eq.placed', { status: 'accepted', prep_minutes: prep, accepted_at: new Date(now).toISOString(),
+      dispatch_at: dispatchAt.toISOString(), assign_by: new Date(now + (prep + st.assign_window_minutes) * 60000).toISOString(),
+      driver_pay_cents: food.driverPay(st, ord.distance_km) });
     if (!row) return reply(409, { error: 'This order can no longer be accepted.' });
     await sendPush(own.user_id, { title: `${mine.name} accepted your order`, body: `Ready in about ${prep} minutes.`, data: { type: 'food_order', order_number: own.order_number } });
     return reply(200, { ok: true });

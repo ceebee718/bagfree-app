@@ -7,7 +7,8 @@ async function settings() {
   const { url } = env();
   const r = await fetch(`${url}/rest/v1/food_settings?select=key,value`, { headers: serviceHeaders() });
   const out = { restaurant_commission_pct: 10, base_delivery_cents: 299, per_km_beyond_3_cents: 50, max_delivery_cents: 999,
-    service_fee_pct: 8, min_order_cents: 800, ordering_enabled: 0, accept_window_seconds: 300 };
+    service_fee_pct: 8, min_order_cents: 800, ordering_enabled: 0, accept_window_seconds: 300,
+    driver_base_cents: 250, driver_per_km_cents: 60, assign_window_minutes: 25 };
   if (r.ok) for (const x of await r.json()) out[x.key] = Number(x.value);
   return out;
 }
@@ -24,6 +25,9 @@ function deliveryFee(s, distKm) {
   const extra = distKm > 3 ? Math.round((distKm - 3) * s.per_km_beyond_3_cents) : 0;
   return Math.min(s.max_delivery_cents, s.base_delivery_cents + extra);
 }
+
+// What the driver earns for a delivery: a base plus a rate per km (restaurant -> customer, road estimate).
+function driverPay(s, distKm) { return Math.round(s.driver_base_cents + s.driver_per_km_cents * (Number(distKm) || 0)); }
 
 // The one place prices are worked out. memberPct only reduces BagFree's own fees, never the restaurant's food.
 function price(s, subtotal, distKm, memberPct) {
@@ -68,4 +72,4 @@ async function ownerOf(restaurantId) {
   return r.ok ? (await r.json())[0] || null : null;
 }
 
-module.exports = { settings, km, deliveryFee, price, cancelAndRefund, ownerOf };
+module.exports = { settings, km, deliveryFee, driverPay, price, cancelAndRefund, ownerOf };
