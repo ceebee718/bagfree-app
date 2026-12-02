@@ -80,3 +80,6 @@
 
 [functions."order-expire"]
   schedule = "*/10 * * * *"
+
+[functions."return-reminder"]
+  schedule = "0 14 * * *"
