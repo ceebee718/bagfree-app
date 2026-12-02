@@ -63,6 +63,54 @@ async function near(lat, lng, radius, limit) {
   return els ? toHotels(els, lat, lng).slice(0, limit) : null;
 }
 
+// ---- Google Places (preferred when APP_GOOGLE_PLACES_KEY is set) ----
+const FIELDS = 'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.location,places.rating,places.userRatingCount,places.photos,places.addressComponents';
+
+function fromGoogle(places, lat, lng) {
+  const out = [];
+  for (const p of places || []) {
+    const name = p.displayName && p.displayName.text;
+    const loc = p.location;
+    if (!name || !loc) continue;
+    const comps = p.addressComponents || [];
+    const loc1 = comps.find((c) => (c.types || []).includes('locality')) || comps.find((c) => (c.types || []).includes('postal_town'));
+    out.push({
+      id: 'g_' + p.id, name, city: (loc1 && loc1.longText) || '', address: p.shortFormattedAddress || p.formattedAddress || '',
+      lat: loc.latitude, lng: loc.longitude,
+      distance_km: lat === null ? null : Math.round(km(lat, lng, loc.latitude, loc.longitude) * 100) / 100,
+      rating: typeof p.rating === 'number' ? p.rating : null, rating_count: p.userRatingCount || 0,
+      photo: p.photos && p.photos[0] ? p.photos[0].name : null,
+    });
+  }
+  return out;
+}
+
+async function googleCall(path, body, key) {
+  const r = await fetch('https://places.googleapis.com/v1/' + path, {
+    method: 'POST', signal: AbortSignal.timeout(12000),
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': FIELDS },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) { console.error('google places failed', r.status, (await r.text()).slice(0, 200)); return null; }
+  return (await r.json()).places || [];
+}
+
+async function googleNear(lat, lng, key) {
+  const places = await googleCall('places:searchNearby', {
+    includedTypes: ['hotel'], maxResultCount: 20, rankPreference: 'DISTANCE', languageCode: 'en',
+    locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 20000 } },
+  }, key);
+  return places ? fromGoogle(places, lat, lng) : null;
+}
+
+async function googleText(q, key) {
+  const text = /hotel|inn|resort|suites|lodge/i.test(q) ? q : `hotels in ${q}`;
+  const places = await googleCall('places:searchText', { textQuery: text, includedType: 'lodging', strictTypeFiltering: true, pageSize: 20, languageCode: 'en' }, key);
+  if (!places) return null;
+  const list = fromGoogle(places, null, null);
+  return { hotels: list, lat: list.length ? list[0].lat : null, lng: list.length ? list[0].lng : null };
+}
+
 exports.handler = async (event) => {
   const pre = preflight(event);
   if (pre) return pre;
@@ -74,6 +122,23 @@ exports.handler = async (event) => {
   const qs = event.queryStringParameters || {};
   let lat = num(qs.lat), lng = num(qs.lng), label = '';
   const q = String(qs.q || '').trim().slice(0, 100);
+
+  const gkey = process.env.APP_GOOGLE_PLACES_KEY;
+  if (gkey) {
+    const gk = 'g:' + (q ? q.toLowerCase() : `${(lat ?? 0).toFixed(2)},${(lng ?? 0).toFixed(2)}`);
+    const gh = cache.get(gk);
+    if (gh && Date.now() - gh.at < TTL) return reply(200, gh.value);
+    try {
+      if (q && q.length >= 2) {
+        const r = await googleText(q, gkey);
+        if (r) { const v = { center: { lat: r.lat, lng: r.lng, label: q }, hotels: r.hotels }; if (r.hotels.length) cache.set(gk, { at: Date.now(), value: v }); return reply(200, v); }
+      } else if (!q && lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        const h = await googleNear(lat, lng, gkey);
+        if (h) { const v = { center: { lat, lng, label: '' }, hotels: h }; if (h.length) cache.set(gk, { at: Date.now(), value: v }); return reply(200, v); }
+      }
+    } catch (e) { console.error('google hotels failed', e); }
+    // fall through to OpenStreetMap
+  }
 
   if (q) {
     if (q.length < 2) return reply(200, { center: null, hotels: [] });
