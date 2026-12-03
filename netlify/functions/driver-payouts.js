@@ -90,7 +90,7 @@ exports.handler = async (event) => {
 
     if (body.action === 'earnings') {
       await payouts.settle(user.id);
-      const er = await fetch(`${url}/rest/v1/driver_earnings?driver_user_id=eq.${user.id}&select=ride_id,gross_cents,commission_cents,net_cents,status,created_at&order=created_at.desc&limit=100`, { headers: serviceHeaders() });
+      const er = await fetch(`${url}/rest/v1/driver_earnings?driver_user_id=eq.${user.id}&select=ride_id,gross_cents,commission_cents,net_cents,status,created_at&order=created_at.desc&limit=500`, { headers: serviceHeaders() });
       const rows = er.ok ? await er.json() : [];
       let ridesById = {};
       const ids = rows.slice(0, 30).map((x) => x.ride_id);
@@ -98,7 +98,7 @@ exports.handler = async (event) => {
         const rr = await fetch(`${url}/rest/v1/rides?id=in.(${ids.join(',')})&select=id,ride_number,pickup,dropoff`, { headers: serviceHeaders() });
         for (const r of (rr.ok ? await rr.json() : [])) ridesById[r.id] = r;
       }
-      const fe = await fetch(`${url}/rest/v1/driver_food_earnings?driver_user_id=eq.${user.id}&select=order_id,amount_cents,status,created_at&order=created_at.desc&limit=100`, { headers: serviceHeaders() });
+      const fe = await fetch(`${url}/rest/v1/driver_food_earnings?driver_user_id=eq.${user.id}&select=order_id,amount_cents,status,created_at&order=created_at.desc&limit=500`, { headers: serviceHeaders() });
       const foodRows = fe.ok ? await fe.json() : [];
       let foodById = {}, restNames = {};
       if (foodRows.length) {
@@ -114,7 +114,29 @@ exports.handler = async (event) => {
         return { ride_number: o.order_number || '', pickup: restNames[o.restaurant_id] || 'Food delivery', dropoff: o.delivery_label || '', net_cents: x.amount_cents, gross_cents: x.amount_cents, status: x.status, at: x.created_at }; });
       const sum = (f) => rows.filter(f).reduce((a, x) => a + x.net_cents, 0) + foodRows.filter(f).reduce((a, x) => a + (x.amount_cents || 0), 0);
       const acctNow = await payouts.accountRow(user.id);
+      // Totals for today / this week (Mon-Sun) / this month, on New York's calendar (where BagFree operates).
+      const xr2 = await fetch(`${url}/rest/v1/driver_extra_payouts?driver_user_id=eq.${user.id}&kind=eq.tip&select=amount_cents,created_at&order=created_at.desc&limit=500`, { headers: serviceHeaders() });
+      const tipRows = xr2.ok ? await xr2.json() : [];
+      const etDay = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+      const today = etDay(Date.now());
+      const dow = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
+      const monday = new Date(new Date(`${today}T12:00:00Z`).getTime() - dow * 86400000).toISOString().slice(0, 10);
+      const inP = {
+        today: (k) => k === today,
+        week: (k) => k >= monday && k <= today,
+        month: (k) => k.slice(0, 7) === today.slice(0, 7),
+      };
+      const periods = {};
+      for (const [name, test] of Object.entries(inP)) {
+        const r = rows.filter((x) => test(etDay(x.created_at))), f = foodRows.filter((x) => test(etDay(x.created_at))), t = tipRows.filter((x) => test(etDay(x.created_at)));
+        periods[name] = {
+          rides: r.length, deliveries: f.length,
+          fares_cents: r.reduce((a, x) => a + x.net_cents, 0) + f.reduce((a, x) => a + (x.amount_cents || 0), 0),
+          tips_cents: t.reduce((a, x) => a + x.amount_cents, 0),
+        };
+      }
       return reply(200, {
+        periods,
         has_account: !!acctNow, payouts_enabled: !!(acctNow && acctNow.payouts_enabled), commission_pct: payouts.commissionPct(),
         pending_cents: sum((x) => x.status !== 'paid'), paid_cents: sum((x) => x.status === 'paid'),
         items: [...foodItems, ...rows.slice(0, 30).map((x) => ({

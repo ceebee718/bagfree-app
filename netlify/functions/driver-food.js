@@ -1,5 +1,6 @@
 // A driver's food deliveries. Header: Authorization: Bearer <app sign-in token>. Only approved drivers.
 // POST { action: 'list' }                    -> { open: [offers for me], mine: [my active deliveries] }
+// POST { action: 'ping', order_number, latitude, longitude, heading?, speed? }  (live position for the customer's map)
 // POST { action: 'accept'|'decline'|'release'|'pickedUp'|'delivered', order_number }
 // A job is offered to the nearest free driver first (see lib/food-dispatch.js). Pickup needs the restaurant to
 // have marked the food ready. Delivered pays the driver and the restaurant (lib/food-payouts.js).
@@ -54,6 +55,22 @@ exports.handler = async (event) => {
     }
 
     const num = String(body.order_number || '').slice(0, 20);
+
+    // Position ping while on a delivery: the customer's map follows this (courier_locations, same table rides use).
+    if (body.action === 'ping') {
+      const lat = Number(body.latitude), lng = Number(body.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return reply(400, { error: 'Bad position' });
+      const mine = await get(`food_orders?order_number=eq.${encodeURIComponent(num)}&driver_name=eq.${enc}&status=in.(accepted,ready,pickedUp)&select=id&limit=1`);
+      if (!mine.length) return reply(409, { error: 'This is not your active delivery.' });
+      const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+      const res = await fetch(`${url}/rest/v1/courier_locations?on_conflict=order_number`, {
+        method: 'POST', headers: serviceHeaders({ ...json, Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify({ order_number: num, courier_name: name, latitude: lat, longitude: lng, heading: n(body.heading), speed_mps: n(body.speed), updated_at: new Date().toISOString() }),
+      });
+      if (!res.ok) { console.error('food location upsert failed', await res.text()); return reply(502, { error: 'Could not save location' }); }
+      return reply(200, { ok: true });
+    }
+    const clearPos = (n) => fetch(`${url}/rest/v1/courier_locations?order_number=eq.${encodeURIComponent(n)}`, { method: 'DELETE', headers: serviceHeaders() }).catch(() => {});
     const o = (await get(`food_orders?order_number=eq.${encodeURIComponent(num)}&select=*&limit=1`))[0];
     if (!o) return reply(404, { error: 'Order not found.' });
     const notify = (uid, title, text) => sendPush(uid, { title, body: text, data: { type: 'food_order', order_number: o.order_number } });
@@ -76,6 +93,7 @@ exports.handler = async (event) => {
     if (body.action === 'release') {
       const row = await patch(`id=eq.${o.id}&driver_name=eq.${enc}&status=in.(accepted,ready)`, { driver_name: null, driver_user_id: null, offered_to: null, offer_expires_at: null, offer_all: false });
       if (!row) return reply(409, { error: 'You can only drop a delivery before picking up the food.' });
+      await clearPos(o.order_number);
       await dispatch.offerNext(row);
       return reply(200, { ok: true });
     }
@@ -88,6 +106,7 @@ exports.handler = async (event) => {
     if (body.action === 'delivered') {
       const row = await patch(`id=eq.${o.id}&driver_name=eq.${enc}&status=eq.pickedUp`, { status: 'delivered', delivered_at: new Date().toISOString() });
       if (!row) return reply(409, { error: 'Pick up the food first.' });
+      await clearPos(o.order_number);
       await notify(o.user_id, 'Delivered', 'Enjoy your meal!');
       await fpay.onDelivered(row);
       return reply(200, { ok: true });
