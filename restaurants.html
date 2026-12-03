@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BagFree for Restaurants — Hotel guests, delivered</title>
+<meta name="description" content="Join BagFree as a partner restaurant: 10% commission, free menu setup, no exclusivity, and a steady stream of hotel guests ordering delivery.">
+<meta name="theme-color" content="#C9A96E">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0b1220;--card:#111C30;--text:#FDFCF8;--mist:rgba(253,252,248,.62);--gold:#c9a84c;--line:rgba(201,168,76,.22);--red:#E07260;--green:#5DCAA5}
+@media (prefers-color-scheme: light){:root{--bg:#F5EFE4;--card:#FAF7F0;--text:#0D1525;--mist:rgba(13,21,37,.65);--gold:#A6864A;--line:rgba(166,134,74,.3);--green:#2D8A60}}
+body{font-family:'Jost',sans-serif;background:var(--bg);color:var(--text);font-weight:300;line-height:1.6}
+a{color:inherit}
+.wrap{max-width:880px;margin:0 auto;padding:0 20px}
+nav{padding:18px 20px;display:flex;justify-content:space-between;max-width:880px;margin:0 auto}
+.logo{font-family:'Cormorant Garamond',serif;font-size:24px;text-decoration:none}.logo span{color:var(--gold)}
+.hero{padding:56px 0 36px}
+.eyebrow{letter-spacing:.25em;text-transform:uppercase;font-size:11px;color:var(--gold);margin-bottom:14px}
+h1{font-family:'Cormorant Garamond',serif;font-weight:400;font-size:clamp(36px,7vw,60px);line-height:1.08;margin-bottom:16px}
+h1 em{color:var(--gold)}
+.sub{color:var(--mist);font-size:17px;max-width:620px;margin-bottom:24px}
+.btn{display:inline-block;background:var(--gold);color:#0b1220;padding:13px 26px;text-decoration:none;font-weight:500;border:0;font-size:15px;cursor:pointer;border-radius:2px}
+h2{font-family:'Cormorant Garamond',serif;font-weight:400;font-size:32px;margin:44px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);padding:20px}
+.card b{display:block;font-weight:500;margin-bottom:4px}
+.card p{color:var(--mist);font-size:14.5px}
+.big{font-family:'Cormorant Garamond',serif;font-size:38px;color:var(--gold);line-height:1}
+ol{margin-left:20px;color:var(--mist)}ol li{margin:8px 0}
+form{display:grid;gap:12px;margin-top:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.two{grid-template-columns:1fr}}
+label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mist);display:block;margin-bottom:4px}
+input,textarea{width:100%;padding:12px;background:var(--card);border:1px solid var(--line);color:var(--text);font:inherit;font-size:15px;border-radius:2px}
+input:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:0}
+.hp{position:absolute;left:-9999px}
+#msg{margin-top:6px;font-size:15px}
+footer{margin:56px 0 30px;color:var(--mist);font-size:13px}
+</style>
+</head>
+<body>
+<nav><a class="logo" href="/">Bag<span>Free</span></a><a href="/partners.html" style="color:var(--mist);font-size:14px;text-decoration:none">All partners</a></nav>
+<main class="wrap">
+<section class="hero">
+  <div class="eyebrow">For restaurants</div>
+  <h1>Hotel guests are hungry. <em>Be the place they order from.</em></h1>
+  <p class="sub">BagFree travelers stay in hotels across Florida and Georgia and don't know your neighborhood. List your menu with us, accept orders on your phone, and our drivers bring the food to their door.</p>
+  <a class="btn" href="#apply">Apply to partner</a>
+</section>
+
+<section>
+  <div class="grid">
+    <div class="card"><div class="big">10%</div><b>Commission on food only</b><p>No sign-up fee, no monthly fee. We take 10% of the food subtotal, and nothing on delivery, tips or tax.</p></div>
+    <div class="card"><div class="big">$0</div><b>Menu setup</b><p>Send us your menu and photos and we build your page for you, or add items yourself in the app.</p></div>
+    <div class="card"><div class="big">100%</div><b>Tips go to the driver</b><p>And you keep your own customers and your own pricing. No exclusivity, ever.</p></div>
+  </div>
+</section>
+
+<h2>How it works</h2>
+<ol>
+  <li>Apply below. We confirm your details and set up your menu, usually within a few days.</li>
+  <li>Get orders in the BagFree app (the "Sell on BagFree" screen). Accept, set a prep time, and mark it ready.</li>
+  <li>A BagFree driver picks up and delivers to the hotel or address. If you don't accept an order in time, the customer is refunded automatically, so you're never stuck with a dead ticket.</li>
+  <li>We pay out your earnings after each completed order.</li>
+</ol>
+
+<h2 id="apply">Apply to partner</h2>
+<form id="f" novalidate>
+  <div class="two">
+    <div><label for="rn">Restaurant name *</label><input id="rn" required maxlength="120" autocomplete="organization"></div>
+    <div><label for="cn">Your name *</label><input id="cn" required maxlength="100" autocomplete="name"></div>
+  </div>
+  <div class="two">
+    <div><label for="em">Email *</label><input id="em" type="email" required maxlength="160" autocomplete="email"></div>
+    <div><label for="ph">Phone</label><input id="ph" type="tel" maxlength="30" autocomplete="tel"></div>
+  </div>
+  <div class="two">
+    <div><label for="ci">City</label><input id="ci" maxlength="80" placeholder="Tampa, Savannah, Miami…"></div>
+    <div><label for="cu">Cuisine</label><input id="cu" maxlength="80"></div>
+  </div>
+  <div><label for="ad">Restaurant address</label><input id="ad" maxlength="200" autocomplete="street-address"></div>
+  <div><label for="ms">Anything we should know?</label><textarea id="ms" rows="3" maxlength="1000"></textarea></div>
+  <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <button class="btn" id="go" type="submit">Send application</button>
+  <div id="msg" role="status"></div>
+</form>
+<footer>Questions? Email <a href="mailto:concierge@bagfree.app">concierge@bagfree.app</a>. © Batch Physics Consulting, LLC.</footer>
+</main>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = (id) => document.getElementById(id).value.trim();
+  const m = document.getElementById('msg'), go = document.getElementById('go');
+  m.style.color = ''; m.textContent = '';
+  if (!v('rn') || !v('cn') || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('em'))) { m.style.color = 'var(--red)'; m.textContent = 'Please fill in the restaurant, your name and a valid email.'; return; }
+  go.disabled = true; go.textContent = 'Sending…';
+  try {
+    const r = await fetch('/.netlify/functions/restaurant-lead', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restaurant_name: v('rn'), contact_name: v('cn'), email: v('em'), phone: v('ph'), city: v('ci'), cuisine: v('cu'), address: v('ad'), message: v('ms'), website: v('website') }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    e.target.reset(); m.style.color = 'var(--green)'; m.textContent = 'Thank you! We will email you within a couple of business days.';
+    go.textContent = 'Sent';
+  } catch (err) { m.style.color = 'var(--red)'; m.textContent = err.message; go.disabled = false; go.textContent = 'Send application'; }
+});
+</script>
+</body>
+</html>

@@ -3,6 +3,11 @@
   functions = "netlify/functions"
 
 [[redirects]]
+  from = "/restaurants"
+  to = "/restaurants.html"
+  status = 200
+
+[[redirects]]
   from = "/departure-lounge-landing"
   to = "/departure-lounge-landing.html"
   status = 200

@@ -1,5 +1,5 @@
 // Customer: price and pay for a partner-restaurant order. Header: Authorization: Bearer <app sign-in token>
-// POST { action: 'quote'|'pay', restaurant_id, items: [{ id, qty }], delivery: { label, lat, lng }, note? }
+// POST { action: 'quote'|'pay', restaurant_id, items: [{ id, qty }], delivery: { label, lat, lng, hotel? }, note? }
 //  quote -> { subtotal_cents, delivery_fee_cents, service_fee_cents, small_order_fee_cents, member_discount_cents, total_cents, min_order_cents }
 //  pay   -> { order_number, client_secret, publishable_key, customer_id?, ephemeral_key?, ...totals }  (open Stripe's payment sheet)
 // POST { action: 'tip_status', order_number } -> { can_tip, tip_cents }
@@ -95,7 +95,7 @@ exports.handler = async (event) => {
   }
   if (subtotal < s.min_order_cents) return reply(422, { error: `The minimum order is $${(s.min_order_cents / 100).toFixed(2)}.`, min_order_cents: s.min_order_cents });
   const perks = await memberPerks(user.id);
-  const p = food.price(s, subtotal, dist, perks.discount_pct);
+  const p = food.price(s, subtotal, dist, perks.discount_pct, d.hotel === true);
 
   if (action === 'quote') return reply(200, { ...p, min_order_cents: s.min_order_cents, restaurant: r.name });
 
