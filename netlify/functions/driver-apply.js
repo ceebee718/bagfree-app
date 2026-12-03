@@ -50,6 +50,7 @@ exports.handler = async (event) => {
     const row = {
       full_name: clean(a.full_name, 80), phone: clean(a.phone, 20), city: clean(a.city, 60),
       vehicle: clean(a.vehicle, 60), plate: clean(a.plate, 12).toUpperCase(),
+      gender: ['woman', 'man', 'other'].includes(a.gender) ? a.gender : null,
       license_path: clean(a.license_path, 160), insurance_path: clean(a.insurance_path, 160),
     };
     if (!row.full_name || !row.phone || !row.vehicle || !row.plate) {

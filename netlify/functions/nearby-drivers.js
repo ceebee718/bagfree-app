@@ -3,7 +3,7 @@
 // Privacy: no names or ids; positions are rounded to ~100 m; only on-duty drivers who are not already
 // on a ride and who reported in the last 2 minutes; within ~8 km.
 // Header: Authorization: Bearer <app sign-in token>
-const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, drivingRoute } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest, point, drivingRoute, rideAllowsDriver } = require('./lib/ride-common');
 
 const RADIUS_KM = 8;
 const FRESH_MS = 2 * 60 * 1000;
@@ -30,12 +30,15 @@ exports.handler = async (event) => {
   const get = async (q) => { const r = await fetch(`${url}/rest/v1/${q}`, { headers: serviceHeaders() }); return r.ok ? r.json() : []; };
 
   const since = new Date(Date.now() - FRESH_MS).toISOString();
+  const prof = (await get(`profiles?id=eq.${user.id}&select=gender&limit=1`))[0];
+  const riderIsWoman = !!prof && prof.gender === 'woman';
+  const asked = { women_only: riderIsWoman && body.women_only === true, rider_is_woman: riderIsWoman };
   const [presence, onDuty, busy] = await Promise.all([
     get(`driver_presence?updated_at=gte.${encodeURIComponent(since)}&select=driver_name,lat,lng&limit=300`),
-    get('drivers?on_duty=eq.true&active=eq.true&select=name,vehicle&limit=300'),
+    get('drivers?on_duty=eq.true&active=eq.true&select=name,vehicle,gender,women_riders_only&limit=300'),
     get('rides?status=in.(driverAssigned,arriving,pickedUp,inProgress)&select=driver_name&limit=300'),
   ]);
-  const ok = new Set(onDuty.map((d) => d.name));
+  const ok = new Set(onDuty.filter((d) => rideAllowsDriver(asked, d)).map((d) => d.name));
   const carOf = new Map(onDuty.map((d) => [d.name, d.vehicle || '']));
   const taken = new Set(busy.map((r) => r.driver_name));
   const near = presence

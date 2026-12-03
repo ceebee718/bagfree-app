@@ -108,7 +108,7 @@ exports.handler = async (event) => {
         const res = await fetch(`${url}/rest/v1/drivers`, {
           method: 'POST',
           headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }),
-          body: JSON.stringify({ name, user_id: app.user_id, vehicle: app.vehicle, plate: app.plate, phone: app.phone, active: true, on_duty: false }),
+          body: JSON.stringify({ name, user_id: app.user_id, vehicle: app.vehicle, plate: app.plate, phone: app.phone, gender: app.gender || null, active: true, on_duty: false }),
         });
         if (res.ok) break;
         const t = await res.text();
@@ -125,7 +125,7 @@ exports.handler = async (event) => {
     return reply(200, { ok: true });
   }
 
-  const r = await fetch(`${url}/rest/v1/driver_applications?select=id,full_name,phone,city,vehicle,plate,has_license,has_insurance,license_path,insurance_path,bg_status,status,admin_note,created_at&order=status.asc,created_at.desc&limit=50`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/driver_applications?select=id,full_name,phone,city,vehicle,plate,gender,has_license,has_insurance,license_path,insurance_path,bg_status,status,admin_note,created_at&order=status.asc,created_at.desc&limit=50`, { headers: serviceHeaders() });
   const list = r.ok ? await r.json() : [];
   list.sort((x, y) => (x.status === 'pending' ? 0 : 1) - (y.status === 'pending' ? 0 : 1));
   return reply(200, {

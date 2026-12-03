@@ -43,6 +43,16 @@ exports.handler = async (event) => {
     return reply(400, { error: 'Pick a pickup and a destination from the suggestions.' });
   }
 
+  // Women-only ride: opt-in, and only for riders who confirmed in their profile that they are a woman.
+  let womenOnly = false;
+  if (body.women_only === true) {
+    const { url } = env();
+    const pr = await fetch(`${url}/rest/v1/profiles?id=eq.${user.id}&select=gender&limit=1`, { headers: serviceHeaders() });
+    const prow = pr.ok ? (await pr.json())[0] : null;
+    if (!prow || prow.gender !== 'woman') return reply(403, { error: 'Women-only rides are available to riders who have confirmed it in Account > Ride preferences.' });
+    womenOnly = true;
+  }
+
   const stops = parseStops(body.stops);
   if (!stops) return reply(400, { error: 'Up to 3 stops, each picked from the suggestions.' });
 
@@ -96,7 +106,7 @@ exports.handler = async (event) => {
       payment_intent_data: {
         description: `BagFree ride (${rideType})`,
         statement_descriptor_suffix: 'BAGFREE',
-        metadata: { type: 'ride', ride_type: rideType },
+        metadata: { type: 'ride', ride_type: rideType, ...(womenOnly ? { women_only: '1' } : {}) },
       },
       success_url: `${baseUrl}/ride-payment.html?status=paid&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${baseUrl}/ride-payment.html?status=cancelled`,

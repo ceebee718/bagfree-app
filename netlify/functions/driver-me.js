@@ -20,7 +20,7 @@ exports.handler = async (event) => {
   const { url } = env();
   const where = `user_id=eq.${user.id}&active=eq.true`;
 
-  const shape = (d) => ({ is_driver: true, name: d.name, on_duty: d.on_duty, vehicle: d.vehicle || '', plate: d.plate || '', phone: d.phone || '', camera_url: d.camera_url || '' });
+  const shape = (d) => ({ is_driver: true, name: d.name, on_duty: d.on_duty, vehicle: d.vehicle || '', plate: d.plate || '', phone: d.phone || '', camera_url: d.camera_url || '', gender: d.gender || null, women_riders_only: !!d.women_riders_only });
 
   if (body.profile && typeof body.profile === 'object') {
     const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
@@ -43,6 +43,22 @@ exports.handler = async (event) => {
     return reply(200, shape(rows[0]));
   }
 
+  if (typeof body.women_riders_only === 'boolean') {
+    // Only a driver confirmed as a woman (set by BagFree when her application is approved) can choose this.
+    const c = await fetch(`${url}/rest/v1/drivers?${where}&select=gender&limit=1`, { headers: serviceHeaders() });
+    const d = c.ok ? (await c.json())[0] : null;
+    if (!d) return reply(200, { is_driver: false });
+    if (body.women_riders_only && d.gender !== 'woman') return reply(403, { error: 'This option is available to drivers confirmed as women.' });
+    const r = await fetch(`${url}/rest/v1/drivers?${where}`, {
+      method: 'PATCH',
+      headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+      body: JSON.stringify({ women_riders_only: body.women_riders_only }),
+    });
+    const rows = r.ok ? await r.json() : [];
+    if (!rows[0]) return reply(200, { is_driver: false });
+    return reply(200, shape(rows[0]));
+  }
+
   if (typeof body.on_duty === 'boolean') {
     if (body.on_duty) {
       const c = await fetch(`${url}/rest/v1/drivers?${where}&select=vehicle,plate&limit=1`, { headers: serviceHeaders() });
@@ -61,7 +77,7 @@ exports.handler = async (event) => {
     return reply(200, shape(rows[0]));
   }
 
-  const r = await fetch(`${url}/rest/v1/drivers?${where}&select=name,on_duty,vehicle,plate,phone,camera_url&limit=1`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/drivers?${where}&select=name,on_duty,vehicle,plate,phone,camera_url,gender,women_riders_only&limit=1`, { headers: serviceHeaders() });
   const rows = r.ok ? await r.json() : [];
   if (!rows[0]) return reply(200, { is_driver: false });
   return reply(200, shape(rows[0]));

@@ -252,11 +252,21 @@ async function createRideOnce(id, md, amount) {
   let ride = await find();
   if (ride) return ride;
 
+  // Women-only: the rider's own profile decides (never the request), so it can't be forged.
+  let riderIsWoman = false;
+  try {
+    const pr = await fetch(`${url}/rest/v1/profiles?id=eq.${encodeURIComponent(md.user_id)}&select=gender&limit=1`, { headers: serviceHeaders() });
+    const prow = pr.ok ? (await pr.json())[0] : null;
+    riderIsWoman = !!prow && prow.gender === 'woman';
+  } catch { /* treated as not a woman */ }
+
   const res = await fetch(`${url}/rest/v1/rides`, {
     method: 'POST',
     headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
     body: JSON.stringify({
       ...scheduleFields(md.scheduled_for),
+      rider_is_woman: riderIsWoman,
+      women_only: riderIsWoman && md.women_only === '1',
       user_id: md.user_id,
       pickup: md.pickup,
       dropoff: md.dropoff,
@@ -309,12 +319,23 @@ async function driverFromRequest(event, body) {
   return rows[0] ? rows[0].name : null;
 }
 
+// Women-only rides (opt-in on both sides):
+//  - a rider who is a woman can ask for a woman driver (ride.women_only): only drivers confirmed as women get it;
+//  - a woman driver can choose to take women riders only (driver.women_riders_only): she only gets rides
+//    whose rider is a woman (ride.rider_is_woman).
+// Everyone else is unaffected. The same check is used when offering, listing and accepting a ride.
+function rideAllowsDriver(ride, driver) {
+  if (ride && ride.women_only && !(driver && driver.gender === 'woman')) return false;
+  if (driver && driver.women_riders_only && !(ride && ride.rider_is_woman)) return false;
+  return true;
+}
+
 // Tells on-duty drivers a new ride is waiting (never throws).
 async function notifyDriversNewRide(ride) {
   try {
     const { url } = env();
-    const r = await fetch(`${url}/rest/v1/drivers?on_duty=eq.true&active=eq.true&user_id=not.is.null&select=user_id`, { headers: serviceHeaders() });
-    const rows = r.ok ? await r.json() : [];
+    const r = await fetch(`${url}/rest/v1/drivers?on_duty=eq.true&active=eq.true&user_id=not.is.null&select=user_id,gender,women_riders_only`, { headers: serviceHeaders() });
+    const rows = (r.ok ? await r.json() : []).filter((d) => rideAllowsDriver(ride, d));
     const { sendPush } = require('./push'); // lazy: push.js requires this file
     const fare = Number.isFinite(ride.fare_cents) ? ` · $${(ride.fare_cents / 100).toFixed(2)}` : '';
     const when = ride.scheduled_for ? ` · pickup ${new Date(ride.scheduled_for).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}` : '';
@@ -379,7 +400,7 @@ async function cancelAndRefund(rideId, allowed) {
 
 module.exports = {
   CORS, reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest,
-  courierForPin, driverFromRequest, parseStops, encodeStops, decodeStops, MAX_STOPS,
+  courierForPin, driverFromRequest, rideAllowsDriver, parseStops, encodeStops, decodeStops, MAX_STOPS,
   memberPerks, parseSchedule, scheduleFields, waitMinutes, RELEASE_LEAD_MINUTES, notifyDriversNewRide, point, drivingRoute, loadPricing, fareCents, quote,
   ensureRideFromSession, ensureRideFromPaymentIntent, num, RIDER_CANCELLABLE, cancelAndRefund,
 };

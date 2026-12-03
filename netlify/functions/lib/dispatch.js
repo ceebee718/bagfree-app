@@ -1,7 +1,7 @@
 // Nearest-driver-first dispatch. A new ride is offered to the closest eligible driver for
 // OFFER_SECONDS; if they do not accept (or decline), it moves to the next closest. When nobody
 // is left to try (or no one has a fresh location), it goes to every on-duty driver as before.
-const { env, serviceHeaders, notifyDriversNewRide } = require('./ride-common');
+const { env, serviceHeaders, notifyDriversNewRide, rideAllowsDriver } = require('./ride-common');
 
 const OFFER_SECONDS = Math.max(10, Number(process.env.APP_RIDE_OFFER_SECONDS) || 20);
 const RADIUS_KM = 15;
@@ -27,7 +27,7 @@ async function candidates(ride) {
   const since = new Date(Date.now() - FRESH_MS).toISOString();
   const [presence, drivers, busyRides, busyFood] = await Promise.all([
     get(`driver_presence?updated_at=gte.${encodeURIComponent(since)}&select=driver_name,lat,lng&limit=300`),
-    get('drivers?on_duty=eq.true&active=eq.true&user_id=not.is.null&select=name,user_id&limit=300'),
+    get('drivers?on_duty=eq.true&active=eq.true&user_id=not.is.null&select=name,user_id,gender,women_riders_only&limit=300'),
     get('rides?status=in.(driverAssigned,arriving,pickedUp,inProgress)&select=driver_name&limit=300'),
     get('food_orders?status=in.(accepted,ready,pickedUp)&driver_name=not.is.null&select=driver_name&limit=300'),
   ]);
@@ -36,7 +36,7 @@ async function candidates(ride) {
   const tried = new Set(ride.offer_tried || []);
   const here = { lat: ride.pickup_lat, lng: ride.pickup_lng };
   return presence
-    .filter((p) => byName.has(p.driver_name) && !taken.has(p.driver_name) && !tried.has(p.driver_name))
+    .filter((p) => byName.has(p.driver_name) && !taken.has(p.driver_name) && !tried.has(p.driver_name) && rideAllowsDriver(ride, byName.get(p.driver_name)))
     .map((p) => ({ name: p.driver_name, user_id: byName.get(p.driver_name).user_id, d: km(here, { lat: p.lat, lng: p.lng }) }))
     .filter((p) => p.d <= RADIUS_KM)
     .sort((a, b) => a.d - b.d);

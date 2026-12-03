@@ -2,10 +2,10 @@
 // POST { pin } or Authorization: Bearer <app sign-in>  -> { driver, open: [...], mine: [...] }
 
 const dispatch = require('./lib/dispatch');
-const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest, rideAllowsDriver } = require('./lib/ride-common');
 
 const COLS = 'ride_number,status,pickup,dropoff,ride_type,fare_cents,distance_m,duration_s,' +
-  'pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,created_at,driver_name,stops,stop_index,scheduled_for';
+  'pickup_lat,pickup_lng,dropoff_lat,dropoff_lng,created_at,driver_name,stops,stop_index,scheduled_for,women_only,rider_is_woman';
 
 exports.handler = async (event) => {
   const pre = preflight(event);
@@ -31,12 +31,17 @@ exports.handler = async (event) => {
   try {
     await dispatch.advanceExpired().catch((e) => console.error('advanceExpired', e.message));
     const me = encodeURIComponent(driver);
-    const [open, mine] = await Promise.all([
+    const [open0, mine, dRows] = await Promise.all([
       get(`status=eq.requested&or=(offer_all.eq.true,offered_to.eq.${me},and(offered_to.is.null,offer_tried.eq.{}))&select=${COLS}&order=created_at.asc&limit=30`),
       get(`driver_name=eq.${encodeURIComponent(driver)}&status=in.(driverAssigned,arriving,pickedUp,inProgress)` +
           `&select=${COLS}&order=created_at.asc&limit=5`),
+      fetch(`${url}/rest/v1/drivers?name=eq.${me}&select=gender,women_riders_only&limit=1`, { headers: serviceHeaders() }).then((r) => (r.ok ? r.json() : [])),
     ]);
-    return reply(200, { driver, open, mine });
+    const dflags = dRows[0] || {};
+    // Women-only rules: never show a driver a ride she may not take. The rider's gender is not sent to the app.
+    const strip = ({ rider_is_woman, ...rest }) => rest;
+    const open = open0.filter((r) => rideAllowsDriver(r, dflags)).map(strip);
+    return reply(200, { driver, open, mine: mine.map(strip), women_riders_only: !!dflags.women_riders_only });
   } catch (e) {
     console.error('driver-rides failed', e);
     return reply(502, { error: 'Could not load rides' });

@@ -4,7 +4,7 @@
 // Only the driver who accepted a ride can change it. Each status change
 // notifies the customer (database trigger) and updates their tracking screen.
 
-const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest } = require('./lib/ride-common');
+const { reply, preflight, env, dbConfigured, serviceHeaders, driverFromRequest, rideAllowsDriver } = require('./lib/ride-common');
 const { notifyRide } = require('./lib/push');
 
 // action -> the statuses it may start from
@@ -45,9 +45,14 @@ exports.handler = async (event) => {
     if (action === 'accept') {
       // Vehicle details from the drivers table (optional).
       let d = {};
-      const dr = await fetch(`${url}/rest/v1/drivers?name=ilike.${encodeURIComponent(driver)}&active=eq.true&select=vehicle,plate,phone&limit=1`,
+      const dr = await fetch(`${url}/rest/v1/drivers?name=ilike.${encodeURIComponent(driver)}&active=eq.true&select=vehicle,plate,phone,gender,women_riders_only&limit=1`,
         { headers: serviceHeaders() });
       if (dr.ok) { const rows = await dr.json(); d = rows[0] || {}; }
+
+      // Women-only rules are enforced here too, so a ride can't be taken by calling the server directly.
+      const rr = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&select=women_only,rider_is_woman&limit=1`, { headers: serviceHeaders() });
+      const ride0 = rr.ok ? (await rr.json())[0] : null;
+      if (ride0 && !rideAllowsDriver(ride0, d)) return reply(403, { error: 'This ride is not available to your account.' });
 
       // Only succeeds while nobody else has taken it.
       const res = await fetch(`${url}/rest/v1/rides?ride_number=eq.${rn}&status=eq.requested&or=(offer_all.eq.true,offered_to.eq.${me},offered_to.is.null)`, {
