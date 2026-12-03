@@ -1,6 +1,7 @@
 // Public: a restaurant asks to become a BagFree partner (from /restaurants.html).
 // POST { restaurant_name, contact_name, email, phone?, city?, address?, cuisine?, message?, website? (honeypot) } -> { ok }
 // Stored in restaurant_leads (service role only). Emails the team if RESEND_API_KEY + CONCIERGE_TEAM_EMAIL are set.
+const { sendPush } = require('./lib/push');
 const { reply, preflight, env, dbConfigured, serviceHeaders } = require('./lib/ride-common');
 
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
@@ -30,6 +31,14 @@ exports.handler = async (event) => {
 
   const r = await fetch(`${url}/rest/v1/restaurant_leads`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify(lead) });
   if (!r.ok) { console.error('restaurant lead insert failed', r.status); return reply(500, { error: 'Could not send. Please email us instead.' }); }
+
+  // Tell the admins right away (push), so a lead never sits unnoticed.
+  try {
+    const ar = await fetch(`${url}/rest/v1/app_admins?select=user_id`, { headers: serviceHeaders() });
+    for (const a of (ar.ok ? await ar.json() : [])) {
+      await sendPush(a.user_id, { title: 'New restaurant lead', body: `${lead.restaurant_name}${lead.city ? ' · ' + lead.city : ''} wants to partner.`, data: { type: 'restaurant_lead' } });
+    }
+  } catch (e) { console.error('lead push failed', e.message); }
 
   const key = process.env.RESEND_API_KEY, to = process.env.CONCIERGE_TEAM_EMAIL;
   if (key && to) {
