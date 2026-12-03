@@ -66,6 +66,9 @@ exports.handler = async (event) => {
   if (d.hotel !== true) return reply(422, { error: 'BagFree delivers to hotels only. Choose your hotel and room.' });
   if (label) label = ('Hotel: ' + label).slice(0, 200);   // drivers see it in the delivery address
   if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lng) || !label) return reply(400, { error: 'Enter where to deliver.' });
+  const atHotel = await require('./lib/hotel-check').isNearHotel(dest.lat, dest.lng);
+  if (atHotel === false) return reply(422, { error: 'That location is not a hotel. BagFree delivers to hotels only.' });
+  if (atHotel === null) return reply(503, { error: 'We could not confirm the hotel right now. Please try again in a moment.' });
   const lines = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
   const want = new Map();
   for (const l of lines) {
