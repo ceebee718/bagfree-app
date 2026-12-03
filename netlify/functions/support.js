@@ -5,7 +5,7 @@
 // POST { action: 'reply', id, message }              -> { ok }
 // POST { action: 'close', id }                       -> { ok }
 const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest } = require('./lib/ride-common');
-const { notifyAdmins } = require('./lib/support-notify');
+const { notifyAdmins, notifyCurator } = require('./lib/support-notify');
 
 const CATEGORIES = ['ride', 'food', 'safety', 'payment', 'driver', 'restaurant', 'account', 'other'];
 const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, ' ').trim().slice(0, n);
@@ -27,7 +27,7 @@ exports.handler = async (event) => {
 
   try {
     if (body.action === 'list') {
-      const tickets = await get(`support_tickets?user_id=eq.${user.id}&select=${COLS}&order=updated_at.desc&limit=50`);
+      const tickets = await get(`support_tickets?user_id=eq.${user.id}&category=neq.curator&select=${COLS}&order=updated_at.desc&limit=50`);
       return reply(200, { tickets, unread: tickets.filter((t) => t.user_unread).length });
     }
 
@@ -62,6 +62,7 @@ exports.handler = async (event) => {
       const t = await mine(body.id);
       if (!t) return reply(404, { error: 'Request not found.' });
       if (body.action === 'close') {
+        if (t.category === 'curator') return reply(400, { error: 'This chat stays open.' });
         await fetch(`${url}/rest/v1/support_tickets?id=eq.${t.id}`, { method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ status: 'closed', updated_at: new Date().toISOString() }) });
         return reply(200, { ok: true });
       }
@@ -71,7 +72,7 @@ exports.handler = async (event) => {
       if ((await get(`support_messages?ticket_id=eq.${t.id}&sender=eq.user&created_at=gte.${recent}&select=id&limit=11`)).length >= 10) return reply(429, { error: 'Please wait a few minutes before sending more.' });
       await fetch(`${url}/rest/v1/support_messages`, { method: 'POST', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ ticket_id: t.id, sender: 'user', body: message }) });
       await fetch(`${url}/rest/v1/support_tickets?id=eq.${t.id}`, { method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ status: 'open', last_from: 'user', updated_at: new Date().toISOString() }) });
-      await notifyAdmins(t, message, false);
+      if (t.category === 'curator') await notifyCurator(t, message); else await notifyAdmins(t, message, false);
       return reply(200, { ok: true });
     }
     return reply(400, { error: 'Unknown action' });

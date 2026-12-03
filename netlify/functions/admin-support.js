@@ -49,8 +49,8 @@ exports.handler = async (event) => {
     const f = String(body.filter || 'open');
     const where = f === 'all' ? '' : ['open', 'answered', 'closed'].includes(f) ? `&status=eq.${f}` : '&status=eq.open';
     const [tickets, all] = await Promise.all([
-      get(`support_tickets?select=id,ticket_number,user_name,user_email,category,ref,subject,status,last_from,created_at,updated_at${where}&order=updated_at.desc&limit=100`),
-      get('support_tickets?select=status&limit=2000'),
+      get(`support_tickets?select=id,ticket_number,user_name,user_email,category,ref,subject,status,last_from,created_at,updated_at&category=neq.curator${where}&order=updated_at.desc&limit=100`),
+      get('support_tickets?select=status&category=neq.curator&limit=2000'),
     ]);
     const counts = {};
     for (const x of all) counts[x.status] = (counts[x.status] || 0) + 1;

@@ -60,7 +60,7 @@ exports.handler = async (event) => {
     get('driver_food_earnings?status=eq.failed&select=id,amount_cents,error,created_at&order=created_at.desc&limit=20'),
     get('driver_extra_payouts?status=eq.failed&select=id,kind,amount_cents,error,created_at&order=created_at.desc&limit=20'),
     get('ride_alerts?status=eq.open&select=id,created_at,ride_number,rider_name,rider_email,driver_name,driver_plate,pickup,dropoff,latitude,longitude,location_at&order=created_at.desc&limit=20'),
-    get('support_tickets?status=eq.open&select=id&limit=500'),
+    get('support_tickets?status=eq.open&category=neq.curator&select=id&limit=500'),
     get('hotel_leads?status=in.(new,contacted)&select=id,created_at,hotel_name,contact_name,role,email,phone,city,rooms,message,status&order=created_at.desc&limit=15'),
   ]);
 

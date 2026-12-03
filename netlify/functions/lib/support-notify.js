@@ -19,4 +19,19 @@ async function notifyAdmins(ticket, text, isNew) {
   }
 }
 
-module.exports = { notifyAdmins };
+// A traveler wrote to their curator: push the curator (or every admin when the curator has no login yet).
+async function notifyCurator(ticket, text) {
+  const { url } = env();
+  let uid = null, name = 'your traveler';
+  try {
+    if (ticket.curator_id) {
+      const r = await fetch(`${url}/rest/v1/curators?id=eq.${ticket.curator_id}&select=user_id&limit=1`, { headers: serviceHeaders() });
+      uid = (r.ok ? await r.json() : [])[0]?.user_id || null;
+    }
+    name = ticket.user_name || name;
+    if (uid) return await sendPush(uid, { title: `Message from ${name}`, body: String(text).slice(0, 120), data: { type: 'curator_chat', ticket_id: ticket.id } });
+  } catch (e) { console.error('curator push failed', e.message); }
+  return notifyAdmins({ ...ticket, subject: `Curator chat: ${name}` }, text, false);
+}
+
+module.exports = { notifyAdmins, notifyCurator };
