@@ -62,7 +62,8 @@ exports.handler = async (event) => {
   if (!UUID.test(rid)) return reply(400, { error: 'Pick a restaurant.' });
   const d = body.delivery || {};
   const dest = { lat: Number(d.lat), lng: Number(d.lng) };
-  const label = String(d.label || '').trim().slice(0, 200);
+  let label = String(d.label || '').trim().slice(0, 200);
+  if (d.hotel === true && label) label = ('Hotel: ' + label).slice(0, 200);   // drivers see it in the delivery address
   if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lng) || !label) return reply(400, { error: 'Enter where to deliver.' });
   const lines = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
   const want = new Map();
