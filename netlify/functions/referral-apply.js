@@ -13,9 +13,10 @@ exports.handler = async () => {
     if (!rc.ok) throw new Error('recompute failed ' + rc.status + ' ' + (await rc.text()));
     const changed = await rc.json();
     const notified = await ref.notifyStatusChanges();
+    const bonus = await require('./lib/referral-bonus').awardReferralBonuses().catch((e) => { console.error('referral bonus step failed', e.message); return null; });
     const stripe = stripeClient();
     const applied = stripe ? await ref.applyUpcoming(stripe, 4) : { skipped: 'stripe not configured' };
-    return { statusCode: 200, body: JSON.stringify({ changed, notified, applied }) };
+    return { statusCode: 200, body: JSON.stringify({ changed, notified, bonus, applied }) };
   } catch (e) {
     console.error('referral-apply failed', e);
     return { statusCode: 500, body: 'failed' };
