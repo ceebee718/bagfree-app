@@ -63,7 +63,8 @@ exports.handler = async (event) => {
   const d = body.delivery || {};
   const dest = { lat: Number(d.lat), lng: Number(d.lng) };
   let label = String(d.label || '').trim().slice(0, 200);
-  if (d.hotel === true && label) label = ('Hotel: ' + label).slice(0, 200);   // drivers see it in the delivery address
+  if (d.hotel !== true) return reply(422, { error: 'BagFree delivers to hotels only. Choose your hotel and room.' });
+  if (label) label = ('Hotel: ' + label).slice(0, 200);   // drivers see it in the delivery address
   if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lng) || !label) return reply(400, { error: 'Enter where to deliver.' });
   const lines = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
   const want = new Map();
@@ -96,7 +97,7 @@ exports.handler = async (event) => {
   }
   if (subtotal < s.min_order_cents) return reply(422, { error: `The minimum order is $${(s.min_order_cents / 100).toFixed(2)}.`, min_order_cents: s.min_order_cents });
   const perks = await memberPerks(user.id);
-  const p = food.price(s, subtotal, dist, perks.discount_pct, d.hotel === true);
+  const p = food.price(s, subtotal, dist, perks.discount_pct, true);
 
   if (action === 'quote') return reply(200, { ...p, min_order_cents: s.min_order_cents, restaurant: r.name });
 
