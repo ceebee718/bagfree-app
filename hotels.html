@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BagFree for Hotels — Luggage-free stays for your guests</title>
+<meta name="description" content="Partner with BagFree: a luggage-free travel service for your guests, with rides, local restaurant delivery to the room, and easy returns at your front desk.">
+<meta name="theme-color" content="#C9A96E">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0b1220;--card:#111C30;--text:#FDFCF8;--mist:rgba(253,252,248,.62);--gold:#c9a84c;--line:rgba(201,168,76,.22);--red:#E07260;--green:#5DCAA5}
+@media (prefers-color-scheme: light){:root{--bg:#F5EFE4;--card:#FAF7F0;--text:#0D1525;--mist:rgba(13,21,37,.65);--gold:#A6864A;--line:rgba(166,134,74,.3);--green:#2D8A60}}
+body{font-family:'Jost',sans-serif;background:var(--bg);color:var(--text);font-weight:300;line-height:1.6}
+a{color:inherit}
+.wrap{max-width:880px;margin:0 auto;padding:0 20px}
+nav{padding:18px 20px;display:flex;justify-content:space-between;max-width:880px;margin:0 auto}
+.logo{font-family:'Cormorant Garamond',serif;font-size:24px;text-decoration:none}.logo span{color:var(--gold)}
+.hero{padding:56px 0 36px}
+.eyebrow{letter-spacing:.25em;text-transform:uppercase;font-size:11px;color:var(--gold);margin-bottom:14px}
+h1{font-family:'Cormorant Garamond',serif;font-weight:400;font-size:clamp(36px,7vw,60px);line-height:1.08;margin-bottom:16px}
+h1 em{color:var(--gold)}
+.sub{color:var(--mist);font-size:17px;max-width:620px;margin-bottom:24px}
+.btn{display:inline-block;background:var(--gold);color:#0b1220;padding:13px 26px;text-decoration:none;font-weight:500;border:0;font-size:15px;cursor:pointer;border-radius:2px}
+h2{font-family:'Cormorant Garamond',serif;font-weight:400;font-size:32px;margin:44px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);padding:20px}
+.card b{display:block;font-weight:500;margin-bottom:4px}
+.card p{color:var(--mist);font-size:14.5px}
+.big{font-family:'Cormorant Garamond',serif;font-size:38px;color:var(--gold);line-height:1}
+ol{margin-left:20px;color:var(--mist)}ol li{margin:8px 0}
+form{display:grid;gap:12px;margin-top:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.two{grid-template-columns:1fr}}
+label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mist);display:block;margin-bottom:4px}
+input,textarea{width:100%;padding:12px;background:var(--card);border:1px solid var(--line);color:var(--text);font:inherit;font-size:15px;border-radius:2px}
+input:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:0}
+.hp{position:absolute;left:-9999px}
+#msg{margin-top:6px;font-size:15px}
+footer{margin:56px 0 30px;color:var(--mist);font-size:13px}
+</style>
+</head>
+<body>
+<nav><a class="logo" href="/">Bag<span>Free</span></a><a href="/partners.html" style="color:var(--mist);font-size:14px;text-decoration:none">All partners</a></nav>
+<main class="wrap">
+<section class="hero">
+  <div class="eyebrow">For hotels</div>
+  <h1>Give your guests a <em>luggage-free stay.</em></h1>
+  <p class="sub">BagFree is a travel service guests use from their phone: rides, rentals so they can pack lighter, and food from local restaurants delivered to their room. Partner with us and make your hotel the easy choice, with nothing to install and no software to connect.</p>
+  <a class="btn" href="#apply">Talk to us</a>
+</section>
+
+<section>
+  <div class="grid">
+    <div class="card"><b>Local food, delivered to the room</b><p>Guests order from partner restaurants nearby. We deliver to hotels only, and your front desk can take the order when a guest isn't in.</p></div>
+    <div class="card"><b>Rides and travel services</b><p>Guests book rides in the app and can have rental items sent to your hotel and returned at your front desk.</p></div>
+    <div class="card"><b>No integration needed</b><p>No software to connect and no changes to how you run the desk. Your team just hands over deliveries and returns to our drivers.</p></div>
+  </div>
+</section>
+
+<h2>How it works</h2>
+<ol>
+  <li>Tell us about your hotel below. We reply within a couple of business days.</li>
+  <li>We agree how deliveries and returns are handed over at your desk, and what you'd like for your guests.</li>
+  <li>Your guests find your hotel in the BagFree app when they set up a trip or order food.</li>
+</ol>
+
+<h2 id="apply">Talk to us</h2>
+<form id="f" novalidate>
+  <div class="two">
+    <div><label for="hn">Hotel name *</label><input id="hn" required maxlength="120" autocomplete="organization"></div>
+    <div><label for="cn">Your name *</label><input id="cn" required maxlength="100" autocomplete="name"></div>
+  </div>
+  <div class="two">
+    <div><label for="rl">Your role</label><input id="rl" maxlength="80" placeholder="General manager, front office…"></div>
+    <div><label for="ci">City</label><input id="ci" maxlength="80" placeholder="Tampa, Savannah, Miami…"></div>
+  </div>
+  <div class="two">
+    <div><label for="em">Email *</label><input id="em" type="email" required maxlength="160" autocomplete="email"></div>
+    <div><label for="ph">Phone</label><input id="ph" type="tel" maxlength="30" autocomplete="tel"></div>
+  </div>
+  <div><label for="rm">Number of rooms</label><input id="rm" maxlength="20" inputmode="numeric"></div>
+  <div><label for="ms">Anything we should know?</label><textarea id="ms" rows="3" maxlength="1000"></textarea></div>
+  <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <button class="btn" id="go" type="submit">Send</button>
+  <div id="msg" role="status"></div>
+</form>
+<footer>Questions? Email <a href="mailto:concierge@bagfree.app">concierge@bagfree.app</a>. © Batch Physics Consulting, LLC.</footer>
+</main>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = (id) => document.getElementById(id).value.trim();
+  const m = document.getElementById('msg'), go = document.getElementById('go');
+  m.style.color = ''; m.textContent = '';
+  if (!v('hn') || !v('cn') || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('em'))) { m.style.color = 'var(--red)'; m.textContent = 'Please fill in the hotel, your name and a valid email.'; return; }
+  go.disabled = true; go.textContent = 'Sending…';
+  try {
+    const r = await fetch('/.netlify/functions/hotel-lead', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hotel_name: v('hn'), contact_name: v('cn'), role: v('rl'), email: v('em'), phone: v('ph'), city: v('ci'), rooms: v('rm'), message: v('ms'), website: v('website') }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    e.target.reset(); m.style.color = 'var(--green)'; m.textContent = 'Thank you! We will email you within a couple of business days.';
+    go.textContent = 'Sent';
+  } catch (err) { m.style.color = 'var(--red)'; m.textContent = err.message; go.disabled = false; go.textContent = 'Send'; }
+});
+</script>
+</body>
+</html>

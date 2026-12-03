@@ -1,6 +1,6 @@
 // Admin only: one overview of the business today.
 // POST {}                                   -> { is_admin, today: {...}, pending: {...}, leads: [...], problems: [...] }
-// POST { action: 'lead_status', id, status: 'new'|'contacted'|'done' } -> { ok }
+// POST { action: 'lead_status', id, kind?: 'hotel', status: 'new'|'contacted'|'done' } -> { ok }
 const { reply, preflight, env, dbConfigured, serviceHeaders, userFromRequest } = require('./lib/ride-common');
 
 const RIDE_ACTIVE = ['driverAssigned', 'arriving', 'pickedUp', 'inProgress'];
@@ -31,12 +31,13 @@ exports.handler = async (event) => {
   if (body.action === 'lead_status') {
     const id = String(body.id || '');
     if (!/^[0-9a-f-]{36}$/.test(id) || !['new', 'contacted', 'done'].includes(body.status)) return reply(400, { error: 'Bad request' });
-    const r = await fetch(`${url}/rest/v1/restaurant_leads?id=eq.${id}`, { method: 'PATCH', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ status: body.status }) });
+    const table = body.kind === 'hotel' ? 'hotel_leads' : 'restaurant_leads';
+    const r = await fetch(`${url}/rest/v1/${table}?id=eq.${id}`, { method: 'PATCH', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ status: body.status }) });
     return r.ok ? reply(200, { ok: true }) : reply(502, { error: 'Could not update.' });
   }
 
   const since = encodeURIComponent(startOfTodayET());
-  const [rides, food, rideActive, foodActive, appsPending, restPending, leads, rideRef, foodRef, fPay, dEarn, dFood, dExtra] = await Promise.all([
+  const [rides, food, rideActive, foodActive, appsPending, restPending, leads, rideRef, foodRef, fPay, dEarn, dFood, dExtra, hotelLeads] = await Promise.all([
     get(`rides?created_at=gte.${since}&select=status,fare_cents,women_only&limit=1000`),
     get(`food_orders?created_at=gte.${since}&status=neq.awaiting_payment&select=status,total_cents&limit=1000`),
     get(`rides?status=in.(${RIDE_ACTIVE.join(',')})&select=id&limit=500`),
@@ -50,6 +51,7 @@ exports.handler = async (event) => {
     get('driver_earnings?status=eq.failed&select=id,net_cents,error,created_at&order=created_at.desc&limit=20'),
     get('driver_food_earnings?status=eq.failed&select=id,amount_cents,error,created_at&order=created_at.desc&limit=20'),
     get('driver_extra_payouts?status=eq.failed&select=id,kind,amount_cents,error,created_at&order=created_at.desc&limit=20'),
+    get('hotel_leads?status=in.(new,contacted)&select=id,created_at,hotel_name,contact_name,role,email,phone,city,rooms,message,status&order=created_at.desc&limit=15'),
   ]);
 
   const tally = (rows) => rows.reduce((m, r) => { m[r.status] = (m[r.status] || 0) + 1; return m; }, {});
@@ -71,6 +73,7 @@ exports.handler = async (event) => {
     },
     pending: { driver_applications: appsPending.length, restaurants: restPending.length },
     leads,
+    hotel_leads: hotelLeads,
     problems,
   });
 };
