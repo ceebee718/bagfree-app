@@ -109,7 +109,7 @@ exports.handler = async (event) => {
       currency: 'usd',
       automatic_payment_methods: { enabled: true },
       ...(user.email ? { receipt_email: user.email } : {}),
-      description: `BagFree ride (${rideType}): ${pickupLabel} -> ${dropoffLabel}${stops.length ? ` (+${stops.length} stop${stops.length > 1 ? 's' : ''})` : ''}`.slice(0, 300),
+      description: `Valet by Nuor ride (${rideType}): ${pickupLabel} -> ${dropoffLabel}${stops.length ? ` (+${stops.length} stop${stops.length > 1 ? 's' : ''})` : ''}`.slice(0, 300),
       statement_descriptor_suffix: 'BAGFREE',
       // Everything the ride needs, so it can be created after payment.
       metadata: {

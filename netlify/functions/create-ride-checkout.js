@@ -83,7 +83,7 @@ exports.handler = async (event) => {
           currency: 'usd',
           unit_amount: fare,
           product_data: {
-            name: `BagFree Ride — ${NAMES[rideType]}`,
+            name: `Valet by Nuor Ride — ${NAMES[rideType]}`,
             description: `${pickupLabel} → ${dropoffLabel}${stops.length ? ` (+${stops.length} stop${stops.length > 1 ? 's' : ''})` : ''}`.slice(0, 300),
           },
         },
@@ -104,7 +104,7 @@ exports.handler = async (event) => {
         source: 'mobile_app',
       },
       payment_intent_data: {
-        description: `BagFree ride (${rideType})`,
+        description: `Valet by Nuor ride (${rideType})`,
         statement_descriptor_suffix: 'BAGFREE',
         metadata: { type: 'ride', ride_type: rideType, ...(womenOnly ? { women_only: '1' } : {}) },
       },

@@ -47,7 +47,7 @@ exports.handler = async (event) => {
     } catch (e) { customer = null; ephemeral = null; }
     try {
       const pi = await stripe.paymentIntents.create({ amount: cents, currency: 'usd', ...(customer ? { customer } : {}), automatic_payment_methods: { enabled: true },
-        description: `BagFree tip for food order ${num}`, statement_descriptor_suffix: 'BAGFREE TIP',
+        description: `Valet by Nuor tip for food order ${num}`, statement_descriptor_suffix: 'BAGFREE TIP',
         metadata: { type: 'food_tip', food_order_id: o.id, order_number: num, user_id: user.id, driver_user_id: o.driver_user_id } },
         { idempotencyKey: `foodtip-${o.id}-${cents}-${Math.floor(Date.now() / 600000)}` });
       return reply(200, { client_secret: pi.client_secret, publishable_key: publishable, ...(customer && ephemeral ? { customer_id: customer, ephemeral_key: ephemeral } : {}) });
@@ -63,11 +63,11 @@ exports.handler = async (event) => {
   const d = body.delivery || {};
   const dest = { lat: Number(d.lat), lng: Number(d.lng) };
   let label = String(d.label || '').trim().slice(0, 200);
-  if (d.hotel !== true) return reply(422, { error: 'BagFree delivers to hotels only. Choose your hotel and room.' });
+  if (d.hotel !== true) return reply(422, { error: 'Valet by Nuor delivers to hotels only. Choose your hotel and room.' });
   if (label) label = ('Hotel: ' + label).slice(0, 200);   // drivers see it in the delivery address
   if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lng) || !label) return reply(400, { error: 'Enter where to deliver.' });
   const atHotel = await require('./lib/hotel-check').isNearHotel(dest.lat, dest.lng);
-  if (atHotel === false) return reply(422, { error: 'That location is not a hotel. BagFree delivers to hotels only.' });
+  if (atHotel === false) return reply(422, { error: 'That location is not a hotel. Valet by Nuor delivers to hotels only.' });
   if (atHotel === null) return reply(503, { error: 'We could not confirm the hotel right now. Please try again in a moment.' });
   const lines = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
   const want = new Map();
@@ -125,7 +125,7 @@ exports.handler = async (event) => {
     const pi = await stripe.paymentIntents.create({
       amount: p.total_cents, currency: 'usd', ...(customer ? { customer } : {}), automatic_payment_methods: { enabled: true },
       ...(user.email ? { receipt_email: user.email } : {}),
-      description: `BagFree food order ${order.order_number} from ${r.name}`.slice(0, 300), statement_descriptor_suffix: 'BAGFREE FOOD',
+      description: `Valet by Nuor food order ${order.order_number} from ${r.name}`.slice(0, 300), statement_descriptor_suffix: 'BAGFREE FOOD',
       metadata: { type: 'food_order', order_id: order.id, order_number: order.order_number, user_id: user.id, restaurant_id: rid },
     });
     await fetch(`${url}/rest/v1/food_orders?id=eq.${order.id}`, { method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }),

@@ -60,7 +60,7 @@ exports.handler = async (event) => {
       if (!r.ok) return reply(502, { error: 'Could not assign.' });
       // An existing chat moves to the new curator.
       await fetch(`${url}/rest/v1/support_tickets?user_id=eq.${uid}&category=eq.curator`, { method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ curator_id: c.id, subject: `Chat with ${c.name}` }) });
-      try { await require('./lib/push').sendPush(uid, { title: 'Meet your BagFree curator', body: `${c.name.split(' ')[0]} is now your curator. Tap to say hello.`, data: { type: 'curator_chat' } }); } catch (e) { console.error('assign push failed', e.message); }
+      try { await require('./lib/push').sendPush(uid, { title: 'Meet your Valet by Nuor curator', body: `${c.name.split(' ')[0]} is now your curator. Tap to say hello.`, data: { type: 'curator_chat' } }); } catch (e) { console.error('assign push failed', e.message); }
       return reply(200, { ok: true });
     }
 

@@ -39,7 +39,7 @@ exports.handler = async (event) => {
       await fetch(`${url}/rest/v1/support_messages`, { method: 'POST', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ ticket_id: t.id, sender: 'staff', body: message }) });
       await fetch(`${url}/rest/v1/support_tickets?id=eq.${t.id}`, { method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify({ status: 'answered', last_from: 'staff', user_unread: true, updated_at: new Date().toISOString() }) });
       const who = (mine.find((c) => c.id === t.curator_id) || mine[0]).name;
-      await sendPush(t.user_id, { title: `${String(who).split(' ')[0]}, your BagFree curator`, body: message.slice(0, 120), data: { type: 'curator_chat', ticket_id: t.id } }).catch((e) => console.error('curator reply push failed', e.message));
+      await sendPush(t.user_id, { title: `${String(who).split(' ')[0]}, your Valet by Nuor curator`, body: message.slice(0, 120), data: { type: 'curator_chat', ticket_id: t.id } }).catch((e) => console.error('curator reply push failed', e.message));
       return reply(200, { ok: true });
     }
     const tickets = await get(`support_tickets?category=eq.curator&curator_id=in.(${ids})&select=id,ticket_number,user_name,user_email,subject,status,last_from,created_at,updated_at,category,ref&order=updated_at.desc&limit=100`);

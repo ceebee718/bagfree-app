@@ -105,7 +105,7 @@ function rideMessage(status, ride) {
     case 'arriving': return { title: 'Your driver is on the way', body: car ? `${who} · ${car}` : `${who} is heading to your pickup.` };
     case 'stopDone': return { title: 'Stop complete', body: `${who} is heading to your next stop.` };
     case 'pickedUp': return ride.cam_token ? { title: 'Driver camera link shared', body: 'Open the ride to watch the in-car camera or send the link to family.' } : null;
-    case 'completed': return { title: "You've arrived", body: 'Thanks for riding with BagFree.' };
+    case 'completed': return { title: "You've arrived", body: 'Thanks for riding with Valet by Nuor.' };
     case 'requested': return { title: 'Finding you another driver', body: 'Your driver is no longer available. We are finding you another one.' };
     case 'expired': return { title: 'No driver available', body: 'We could not find a driver, so your ride was cancelled and refunded in full.' };
     default: return null;
