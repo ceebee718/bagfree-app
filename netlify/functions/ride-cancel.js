@@ -22,10 +22,20 @@ exports.handler = async (event) => {
   const { url } = env();
   try {
     // Only the rider's own ride.
-    const r = await fetch(`${url}/rest/v1/rides?id=eq.${rideId}&user_id=eq.${encodeURIComponent(user.id)}&select=id`, { headers: serviceHeaders() });
+    const r = await fetch(`${url}/rest/v1/rides?id=eq.${rideId}&user_id=eq.${encodeURIComponent(user.id)}&select=id,plan_item_id`, { headers: serviceHeaders() });
     const rows = r.ok ? await r.json() : [];
     if (!rows.length) return reply(404, { error: 'Ride not found' });
 
+    // A ride booked from a trip plan follows the plan's cancel rule (free until 30 minutes before, then a fee).
+    if (rows[0].plan_item_id) {
+      const plan = require('./lib/trip-plan');
+      const item = (await plan.get(`trip_plan_items?id=eq.${rows[0].plan_item_id}&user_id=eq.${encodeURIComponent(user.id)}&select=*&limit=1`))[0];
+      if (item) {
+        const res = await plan.cancel(item);
+        if (!res.ok) return reply(409, { error: 'This ride can no longer be cancelled.' });
+        return reply(200, { ok: true, refunded: res.refunded_cents > 0, fee_cents: res.fee_cents });
+      }
+    }
     const out = await cancelAndRefund(rideId, RIDER_CANCELLABLE);
     if (!out.ok) return reply(409, { error: 'This ride can no longer be cancelled.' });
     return reply(200, { ok: true, refunded: out.refunded, refund_failed: Boolean(out.refundFailed) });

@@ -93,3 +93,6 @@
 
 [functions."return-reminder"]
   schedule = "0 14 * * *"
+
+[functions."trip-plan-tick"]
+  schedule = "* * * * *"
