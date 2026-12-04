@@ -1,4 +1,4 @@
-// Pre-planned trips: rides and food orders a traveler schedules ahead.
+// Inclusive+ by Nuor (pre-planned trips): rides and food orders a traveler schedules ahead.
 //
 //  * Nothing is charged when planning. A saved card is required.
 //  * The plan is "released" (the real ride / food order is created and the card is charged off-session)
@@ -146,7 +146,7 @@ async function release(item) {
   try {
     const out = item.kind === 'ride' ? await releaseRide(claimed, user, stripe) : await releaseFood(claimed, user, stripe);
     await patchRows('trip_plan_items', `id=eq.${item.id}`, { status: 'released', ...out, fail_reason: null, updated_at: new Date().toISOString() });
-    await sendPush(item.user_id, { title: 'Your plan is booked', body: `${item.title} · ${when(item.scheduled_for)}`, data: { type: 'trip_plan', item_id: item.id } }).catch(() => {});
+    await sendPush(item.user_id, { title: 'Inclusive+ · booked', body: `${item.title} · ${when(item.scheduled_for)}`, data: { type: 'trip_plan', item_id: item.id } }).catch(() => {});
     return 'released';
   } catch (e) {
     console.error('plan release failed', item.id, e.code || '', e.message);
@@ -156,10 +156,10 @@ async function release(item) {
       await patchRows('trip_plan_items', `id=eq.${item.id}`, { status: 'failed', fail_reason: reason, updated_at: new Date().toISOString() });
       const body = reason === 'unavailable' ? `${item.title} could not be booked because it is no longer available. You were not charged.`
         : `We could not charge your card for ${item.title}, so it was not booked. Update your card and plan it again.`;
-      await sendPush(item.user_id, { title: 'A planned item was not booked', body, data: { type: 'trip_plan', item_id: item.id } }).catch(() => {});
+      await sendPush(item.user_id, { title: 'Inclusive+ · not booked', body, data: { type: 'trip_plan', item_id: item.id } }).catch(() => {});
       return 'failed';
     }
-    await sendPush(item.user_id, { title: 'Please check your card', body: `We could not charge your card for ${item.title}. We will try again shortly.`, data: { type: 'trip_plan', item_id: item.id } }).catch(() => {});
+    await sendPush(item.user_id, { title: 'Inclusive+ · check your card', body: `We could not charge your card for ${item.title}. We will try again shortly.`, data: { type: 'trip_plan', item_id: item.id } }).catch(() => {});
     return 'retry';
   }
 }

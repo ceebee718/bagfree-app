@@ -26,7 +26,7 @@ exports.handler = async () => {
       const body = it.kind === 'ride'
         ? `Your Valet by Nuor pickup is at ${t}. Free cancel ends 30 minutes before.`
         : `Your food delivery is set for ${t}. Free cancel ends 30 minutes before.`;
-      await sendPush(it.user_id, { title: 'Coming up in 1 hour', body: `${it.title}. ${body}`, data: { type: 'trip_plan', item_id: it.id } }).catch(() => {});
+      await sendPush(it.user_id, { title: 'Inclusive+ · coming up in 1 hour', body: `${it.title}. ${body}`, data: { type: 'trip_plan', item_id: it.id } }).catch(() => {});
       reminded++;
     }
     return { statusCode: 200, body: JSON.stringify({ ...out, reminded }) };
