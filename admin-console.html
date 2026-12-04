@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>BagFree Admin Console</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Manrope:wght@300;400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#0a0f1e;--card:#131a2c;--gold:#c9a96e;--white:#fdfcf8;--muted:rgba(253,252,248,.62);--border:rgba(201,169,110,.2);--red:#d05656;--green:#5bb384}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Manrope',sans-serif;background:var(--bg);color:var(--white);font-weight:300;min-height:100vh}
+button,input{font-family:inherit;color:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:1.5rem 1.2rem 4rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.4rem;padding-bottom:1rem;border-bottom:1px solid var(--border)}
+.brand{font-family:'Cormorant Garamond',serif;color:var(--gold);letter-spacing:4px;font-size:1.4rem}
+.tabs{display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:1.2rem}
+.tab{background:none;border:1px solid transparent;padding:.55rem 1rem;border-radius:8px;cursor:pointer;color:var(--muted);font-size:.85rem}
+.tab.on{color:var(--gold);border-color:var(--border)}
+.badge{background:var(--gold);color:#0a0f1e;border-radius:10px;font-size:.7rem;padding:0 .45rem;margin-left:.35rem;font-weight:700}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1rem 1.1rem;margin-bottom:.8rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem;margin-bottom:1rem}
+.stat b{display:block;font-size:1.6rem;color:var(--gold);font-weight:600}
+.stat span{color:var(--muted);font-size:.8rem}
+h2{font-size:1rem;font-weight:600;margin:1.2rem 0 .6rem}
+.btn{background:var(--gold);color:#0a0f1e;border:0;border-radius:8px;padding:.5rem 1rem;font-weight:700;cursor:pointer;font-size:.82rem}
+.btn.ghost{background:none;color:var(--gold);border:1px solid var(--border)}
+.btn.red{background:none;color:var(--red);border:1px solid var(--red)}
+.btn:disabled{opacity:.5;cursor:default}
+input{background:#0a0f1e;border:1px solid var(--border);border-radius:8px;padding:.6rem .8rem;width:100%;font-size:.95rem}
+.row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:.85rem}
+.err{color:var(--red);font-size:.85rem;margin-top:.6rem}
+.ok{color:var(--green)}
+.login{max-width:380px;margin:12vh auto}
+.set{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.7rem 0;border-bottom:1px solid rgba(253,252,248,.06)}
+.set input{width:90px;text-align:right}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+var SB_URL='https://hxxthwgshzicllpwrviv.supabase.co';
+var SB_KEY='sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr'; // public key; same one the app ships with
+var sb=window.supabase.createClient(SB_URL,SB_KEY);
+var $app=document.getElementById('app'), tab='overview', cache={}, email='';
+
+function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in (attrs||{})){if(k==='class')e.className=attrs[k];else if(k.slice(0,2)==='on')e[k]=attrs[k];else e.setAttribute(k,attrs[k]);}
+  [].concat(kids==null?[]:kids).forEach(function(c){e.appendChild(typeof c==='string'||typeof c==='number'?document.createTextNode(String(c)):c);});return e;}
+function money(c){return '$'+((c||0)/100).toFixed(2);}
+function when(t){try{return new Date(t).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}catch(e){return '';}}
+function clear(){while($app.firstChild)$app.removeChild($app.firstChild);}
+
+async function api(fn,body){
+  var s=(await sb.auth.getSession()).data.session; if(!s) throw new Error('Signed out');
+  var r=await fetch('/.netlify/functions/'+fn,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.access_token},body:JSON.stringify(body||{})});
+  var j={};try{j=await r.json();}catch(e){}
+  if(!r.ok) throw new Error(j.error||('Request failed ('+r.status+')'));
+  return j;
+}
+
+function loginView(msg,stage){
+  clear();
+  var err=el('div',{class:'err'},msg||'');
+  var inp=el('input',{type:stage==='code'?'text':'email',placeholder:stage==='code'?'6-digit code':'Admin email',autocomplete:stage==='code'?'one-time-code':'email'});
+  if(stage==='code'&&email)inp.value='';
+  var go=el('button',{class:'btn',onclick:async function(){
+    go.disabled=true;err.textContent='';
+    try{
+      if(stage!=='code'){email=inp.value.trim();
+        var r=await sb.auth.signInWithOtp({email:email,options:{shouldCreateUser:false}});if(r.error)throw r.error;loginView('We emailed you a code.','code');}
+      else{var v=await sb.auth.verifyOtp({email:email,token:inp.value.trim(),type:'email'});if(v.error)throw v.error;start();}
+    }catch(e){err.textContent=e.message||'Could not sign in.';go.disabled=false;}
+  }},stage==='code'?'Verify':'Email me a code');
+  $app.appendChild(el('div',{class:'login'},[el('div',{class:'brand'},'BAGFREE ADMIN'),el('p',{class:'muted',style:'margin:.8rem 0 1rem'},stage==='code'?'Enter the code from your email.':'Sign in with your admin email.'),inp,el('div',{style:'margin-top:.8rem'},go),err]));
+}
+
+async function start(){
+  var s=(await sb.auth.getSession()).data.session;
+  if(!s){loginView();return;}
+  try{cache.overview=await api('admin-dashboard');}catch(e){loginView(e.message);return;}
+  if(!cache.overview.is_admin){clear();$app.appendChild(el('div',{class:'login'},[el('p',{},'This account is not an admin.'),el('button',{class:'btn ghost',style:'margin-top:1rem',onclick:signOut},'Sign out')]));return;}
+  show();
+}
+async function signOut(){await sb.auth.signOut();cache={};loginView();}
+
+function show(){
+  clear();
+  var p=(cache.overview&&cache.overview.pending)||{};
+  var tabs=[['overview','Overview',0],['concierge','Concierge',p.concierge],['referrals','Referral flags',0],['rewards','BAG Rewards',0]];
+  $app.appendChild(el('header',{},[el('div',{class:'brand'},'BAGFREE ADMIN'),el('button',{class:'btn ghost',onclick:signOut},'Sign out')]));
+  $app.appendChild(el('div',{class:'tabs'},tabs.map(function(t){
+    return el('button',{class:'tab'+(tab===t[0]?' on':''),onclick:function(){tab=t[0];show();}},[t[1],t[2]?el('span',{class:'badge'},t[2]):'']);})));
+  var body=el('div',{});$app.appendChild(body);
+  ({overview:renderOverview,concierge:renderConcierge,referrals:renderReferrals,rewards:renderRewards})[tab](body);
+}
+
+function stat(n,l){return el('div',{class:'card stat'},[el('b',{},n),el('span',{},l)]);}
+
+function renderOverview(b){
+  var d=cache.overview,t=d.today,p=d.pending;
+  b.appendChild(el('div',{class:'grid'},[stat(t.rides.total,'Rides today'),stat(money(t.rides.fares_cents),'Ride fares today'),stat(t.rides.active_now,'Rides active now'),
+    stat(t.food.total,'Food orders today'),stat(money(t.food.sales_cents),'Food sales today'),stat(t.food.active_now,'Food active now')]));
+  b.appendChild(el('h2',{},'Waiting on you'));
+  b.appendChild(el('div',{class:'grid'},[stat(p.driver_applications,'Driver applications'),stat(p.restaurants,'Restaurants pending'),stat(p.support,'Open support requests'),stat(p.concierge||0,'Concierge requests')]));
+  b.appendChild(el('p',{class:'muted'},'Driver applications and support chats are handled in the app (Admin dashboard).'));
+  if(d.safety_alerts&&d.safety_alerts.length){b.appendChild(el('h2',{},'Safety alerts'));
+    d.safety_alerts.forEach(function(a){b.appendChild(el('div',{class:'card'},[el('b',{class:'err'},'SOS · ride '+a.ride_number),el('div',{},(a.rider_name||'Rider')+' · driver '+(a.driver_name||'?')+' '+(a.driver_plate||'')),el('div',{class:'muted'},'From '+a.pickup+' to '+a.dropoff+' · '+when(a.created_at))]));});}
+  b.appendChild(el('h2',{},'Problems'));
+  if(!d.problems.length)b.appendChild(el('p',{class:'muted ok'},'No failed refunds or payouts.'));
+  d.problems.forEach(function(x){b.appendChild(el('div',{class:'card'},[el('b',{},x.kind+' · '+x.ref+' · '+money(x.cents)),el('div',{class:'muted'},when(x.at)+(x.error?' · '+x.error:''))]));});
+}
+
+async function renderConcierge(b){
+  b.appendChild(el('p',{class:'muted'},'Loading…'));
+  var j;try{j=await api('admin-trip-plan');}catch(e){b.textContent=e.message;return;}
+  b.textContent='';
+  if(!j.items.length){b.appendChild(el('p',{class:'muted'},'No requests right now.'));return;}
+  j.items.forEach(function(it){
+    var pl=it.payload||{};
+    var card=el('div',{class:'card'},[el('b',{},it.title),el('div',{},(it.traveler||'Traveler')+' · '+when(it.scheduled_for)),
+      el('div',{class:'muted'},'Party of '+(pl.party_size||1)+(pl.notes?' · '+pl.notes:'')+' · '+it.status)]);
+    if(it.status==='requested'){
+      var note=el('input',{placeholder:'Message or reason (optional)',style:'margin:.7rem 0'});
+      var act=function(dec){return async function(ev){ev.target.disabled=true;try{await api('admin-trip-plan',{id:it.id,decision:dec,note:note.value});cache.overview=await api('admin-dashboard');show();}catch(e){alert(e.message);ev.target.disabled=false;}};};
+      card.appendChild(note);card.appendChild(el('div',{class:'row'},[el('button',{class:'btn',onclick:act('confirm')},'Confirm'),el('button',{class:'btn red',onclick:act('decline')},'Decline and refund')]));
+    }
+    b.appendChild(card);
+  });
+}
+
+async function renderReferrals(b){
+  b.appendChild(el('p',{class:'muted'},'Loading…'));
+  var j;try{j=await api('admin-referrals');}catch(e){b.textContent=e.message;return;}
+  b.textContent='';
+  if(!j.items.length){b.appendChild(el('p',{class:'muted ok'},'Nothing flagged.'));return;}
+  j.items.forEach(function(it){
+    var act=function(dec){return async function(ev){ev.target.disabled=true;try{await api('admin-referrals',{id:it.id,decision:dec});show();}catch(e){alert(e.message);ev.target.disabled=false;}};};
+    b.appendChild(el('div',{class:'card'},[el('b',{},it.referrer+' invited '+it.referred),el('div',{class:'muted'},it.reason_text+' · '+when(it.created_at)),
+      el('div',{class:'row',style:'margin-top:.7rem'},[el('button',{class:'btn ghost',onclick:act('clear')},'It is fine'),el('button',{class:'btn red',onclick:act('confirm')},'Keep blocked')])]));
+  });
+}
+
+async function renderRewards(b){
+  b.appendChild(el('p',{class:'muted'},'Loading…'));
+  var j;try{j=await api('admin-rewards');}catch(e){b.textContent=e.message;return;}
+  b.textContent='';
+  b.appendChild(el('div',{class:'grid'},[stat(j.stats.members_with_points,'Members holding points'),stat(j.stats.points_outstanding,'Points outstanding'),stat(j.stats.codes_30d,'Store codes, last 30 days'),stat(money(j.stats.redeemed_cents_30d),'Store value issued, 30 days')]));
+  b.appendChild(el('h2',{},'Settings'));
+  var card=el('div',{class:'card'});
+  j.settings.forEach(function(s){
+    var inp=el('input',{type:'number',min:'0',max:String(s.max),value:s.value==null?'':s.value});
+    var msg=el('span',{class:'muted'},'');
+    var save=el('button',{class:'btn ghost',onclick:async function(){save.disabled=true;msg.textContent='';
+      try{await api('admin-rewards',{key:s.key,value:Number(inp.value)});msg.textContent='Saved';msg.className='ok';}catch(e){msg.textContent=e.message;msg.className='err';}save.disabled=false;}},'Save');
+    card.appendChild(el('div',{class:'set'},[el('div',{},s.label),el('div',{class:'row'},[inp,save,msg])]));
+  });
+  b.appendChild(card);
+  b.appendChild(el('p',{class:'muted'},'1 point = 1 cent. Changes apply to future earnings only.'));
+}
+
+sb.auth.onAuthStateChange(function(){});
+start();
+</script>
+</body>
+</html>
