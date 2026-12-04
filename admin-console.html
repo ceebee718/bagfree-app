@@ -88,12 +88,12 @@ async function signOut(){await sb.auth.signOut();cache={};loginView();}
 function show(){
   clear();
   var p=(cache.overview&&cache.overview.pending)||{};
-  var tabs=[['overview','Overview',0],['concierge','Concierge',p.concierge],['referrals','Referral flags',0],['rewards','BAG Rewards',0]];
+  var tabs=[['overview','Overview',0],['concierge','Concierge',p.concierge],['referrals','Referral flags',0],['picks','Curator picks',0],['rewards','BAG Rewards',0]];
   $app.appendChild(el('header',{},[el('div',{class:'brand'},'BAGFREE ADMIN'),el('button',{class:'btn ghost',onclick:signOut},'Sign out')]));
   $app.appendChild(el('div',{class:'tabs'},tabs.map(function(t){
     return el('button',{class:'tab'+(tab===t[0]?' on':''),onclick:function(){tab=t[0];show();}},[t[1],t[2]?el('span',{class:'badge'},t[2]):'']);})));
   var body=el('div',{});$app.appendChild(body);
-  ({overview:renderOverview,concierge:renderConcierge,referrals:renderReferrals,rewards:renderRewards})[tab](body);
+  ({overview:renderOverview,concierge:renderConcierge,referrals:renderReferrals,rewards:renderRewards,picks:renderPicks})[tab](body);
 }
 
 function stat(n,l){return el('div',{class:'card stat'},[el('b',{},n),el('span',{},l)]);}
@@ -158,6 +158,32 @@ async function renderRewards(b){
   });
   b.appendChild(card);
   b.appendChild(el('p',{class:'muted'},'1 point = 1 cent. Changes apply to future earnings only.'));
+}
+
+async function renderPicks(b){
+  b.appendChild(el('p',{class:'muted'},'Loading…'));
+  var j;try{j=await api('admin-picks');}catch(e){b.textContent=e.message;return;}
+  b.textContent='';
+  var f={id:null};
+  var fld=function(ph,type){return el('input',{placeholder:ph,type:type||'text',style:'margin-bottom:.5rem'});};
+  var title=fld('Title (e.g. Best rooftop in Wynwood)'),city=fld('City'),blurb=fld('Why we love it (max 600 chars)'),link=fld('Link (https://…)'),img=fld('Image link (https://…, optional)');
+  var cat=el('select',{style:'width:100%;margin-bottom:.5rem;padding:.6rem;background:#0a0f1e;color:#fdfcf8;border:1px solid var(--border);border-radius:8px'},
+    ['eat','shop','see','wellness','stay','other'].map(function(c){return el('option',{value:c},c);}));
+  var pub=el('input',{type:'checkbox',checked:'checked',style:'width:auto'});
+  var msg=el('span',{class:'muted'},'');
+  var save=el('button',{class:'btn',onclick:async function(){save.disabled=true;msg.textContent='';
+    try{await api('admin-picks',{action:'save',id:f.id,title:title.value,city:city.value,blurb:blurb.value,link_url:link.value,image_url:img.value,category:cat.value,published:pub.checked});renderPicksReload();}
+    catch(e){msg.textContent=e.message;msg.className='err';save.disabled=false;}}},'Save pick');
+  function renderPicksReload(){b.textContent='';renderPicks(b);}
+  b.appendChild(el('div',{class:'card'},[el('b',{},'Add or edit a pick'),el('div',{style:'height:.6rem'}),title,city,cat,blurb,link,img,
+    el('label',{class:'row muted',style:'margin:.4rem 0'},[pub,'Published (visible to members)']),el('div',{class:'row'},[save,msg])]));
+  j.items.forEach(function(it){
+    b.appendChild(el('div',{class:'card'},[el('b',{},it.title+(it.published?'':' (hidden)')),el('div',{class:'muted'},[it.category,it.city].filter(Boolean).join(' · ')),
+      it.blurb?el('div',{style:'margin:.4rem 0'},it.blurb):'',
+      el('div',{class:'row',style:'margin-top:.5rem'},[
+        el('button',{class:'btn ghost',onclick:function(){f.id=it.id;title.value=it.title;city.value=it.city||'';blurb.value=it.blurb||'';link.value=it.link_url||'';img.value=it.image_url||'';cat.value=it.category;pub.checked=!!it.published;window.scrollTo(0,0);}},'Edit'),
+        el('button',{class:'btn red',onclick:async function(ev){if(!confirm('Delete this pick?'))return;ev.target.disabled=true;try{await api('admin-picks',{action:'delete',id:it.id});renderPicksReload();}catch(e){alert(e.message);ev.target.disabled=false;}}},'Delete')])]));
+  });
 }
 
 sb.auth.onAuthStateChange(function(){});
