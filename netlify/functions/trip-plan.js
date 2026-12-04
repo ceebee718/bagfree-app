@@ -12,7 +12,9 @@ const plan = require('./lib/trip-plan');
 
 const UUID = /^[0-9a-f-]{36}$/;
 const RIDE_TYPES = ['economy', 'comfort', 'xl'];
-const PUBLIC = 'id,trip_id,kind,title,scheduled_for,release_at,quote_cents,status,fee_cents,fail_reason,ref,payload,created_at';
+const PUBLIC = 'id,trip_id,kind,title,scheduled_for,release_at,quote_cents,status,fee_cents,fail_reason,ref,payload,ticket_id,created_at';
+const SERVICES = { restaurant: 'Restaurant reservation', spa: 'Spa or massage', grooming: 'Haircut or grooming', other: 'Custom request' };
+const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, ' ').trim().slice(0, n);
 
 exports.handler = async (event) => {
   const pre = preflight(event);
@@ -31,7 +33,7 @@ exports.handler = async (event) => {
     if (action === 'list') {
       const filter = tripId ? `&trip_id=eq.${encodeURIComponent(tripId)}` : '';
       const items = await plan.get(`trip_plan_items?user_id=eq.${user.id}${filter}&status=neq.cancelled&select=${PUBLIC}&order=scheduled_for.asc&limit=200`);
-      return reply(200, { items, free_cancel_minutes: plan.FREE_CANCEL_MIN, late_ride_fee_cents: plan.lateRideFee() });
+      return reply(200, { items, free_cancel_minutes: plan.FREE_CANCEL_MIN, late_ride_fee_cents: plan.lateRideFee(), concierge_fee_cents: plan.conciergeFee() });
     }
 
     if (action === 'cancel') {
@@ -41,6 +43,54 @@ exports.handler = async (event) => {
       if (!item) return reply(404, { error: 'Not found.' });
       const out = await plan.cancel(item);
       return out.ok ? reply(200, out) : reply(409, { error: out.error });
+    }
+
+    if (action === 'add_concierge') {
+      const service = String(body.service || 'restaurant');
+      if (!SERVICES[service]) return reply(400, { error: 'Pick a service.' });
+      const w = plan.parseConciergeWhen(body.scheduled_for);
+      if (w.error) return reply(400, { error: w.error });
+      const what = clean(body.what, 120);
+      if (what.length < 2) return reply(400, { error: service === 'restaurant' ? 'Tell us which restaurant, or the kind of food you want.' : 'Tell us what you would like arranged.' });
+      const party = Math.round(Number(body.party_size) || 1);
+      if (!(party >= 1 && party <= 20)) return reply(400, { error: 'Party size is 1 to 20.' });
+      const notes = clean(body.notes, 500);
+      const fee = plan.conciergeFee();
+      if (body.preview === true) return reply(200, { quote_cents: fee, title: SERVICES[service] });
+
+      const open = await plan.get(`trip_plan_items?user_id=eq.${user.id}&kind=eq.concierge&status=eq.requested&select=id&limit=11`);
+      if (open.length >= 10) return reply(409, { error: 'You have several requests waiting. Your concierge will be in touch soon.' });
+      const stripe = plan.stripeClient();
+      if (!stripe) return reply(500, { error: 'Payments are not configured on the server' });
+      // Create the item first (so a retry cannot double-charge), then charge the planning fee.
+      const payload = { service, what, party_size: party, notes };
+      const title = `${SERVICES[service]}: ${what}`.slice(0, 120);
+      const ins = await fetch(`${url}/rest/v1/trip_plan_items`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+        body: JSON.stringify({ user_id: user.id, trip_id: tripId, kind: 'concierge', title, scheduled_for: w.date.toISOString(), release_at: new Date().toISOString(), payload, quote_cents: fee, status: 'failed', fail_reason: 'unpaid' }) });
+      if (!ins.ok) throw new Error('insert ' + ins.status + ' ' + (await ins.text()));
+      const item = (await ins.json())[0];
+      let pi;
+      try {
+        pi = await plan.charge(stripe, user, fee, `Valet by Nuor concierge planning fee: ${title}`, { type: 'concierge_fee', user_id: user.id, plan_item_id: item.id }, `concierge-fee-${item.id}`, 'BAGFREE CONCIERGE');
+        if (pi.status !== 'succeeded') throw Object.assign(new Error('payment ' + pi.status), { code: 'card_failed' });
+      } catch (e) {
+        await plan.patchRows('trip_plan_items', `id=eq.${item.id}`, { status: 'cancelled' });
+        if (e.code === 'no_card') return reply(409, { error: 'Add a card first. The concierge fee is charged when you send the request.', code: 'no_card' });
+        return reply(402, { error: 'We could not charge your card. Please check it and try again.' });
+      }
+      // Open a support chat so the concierge and the traveler can talk about it.
+      const when = plan.when(w.date.toISOString());
+      const first = `Inclusive+ concierge request: ${SERVICES[service]}\n${what}\nFor ${party} · ${when}${notes ? '\nNotes: ' + notes : ''}`;
+      const prof = (await plan.get(`profiles?id=eq.${user.id}&select=name&limit=1`))[0];
+      const tr = await fetch(`${url}/rest/v1/support_tickets`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
+        body: JSON.stringify({ user_id: user.id, user_name: (prof && prof.name) || null, user_email: user.email || null, category: 'other', ref: 'INC-' + item.id.slice(0, 6).toUpperCase(), subject: `Inclusive+ ${title}`.slice(0, 80) }) });
+      const ticket = tr.ok ? (await tr.json())[0] : null;
+      if (ticket) {
+        await fetch(`${url}/rest/v1/support_messages`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ ticket_id: ticket.id, sender: 'user', body: first }) });
+        await require('./lib/support-notify').notifyAdmins(ticket, first, true);
+      }
+      const row = (await plan.patchRows('trip_plan_items', `id=eq.${item.id}`, { status: 'requested', fail_reason: null, fee_pi: pi.id, ref: ticket ? ticket.ticket_number : null, ticket_id: ticket ? ticket.id : null }))[0];
+      return reply(200, { item: Object.fromEntries(PUBLIC.split(',').map((k) => [k, row[k]])) });
     }
 
     if (action !== 'add_ride' && action !== 'add_food') return reply(400, { error: 'Unknown action' });

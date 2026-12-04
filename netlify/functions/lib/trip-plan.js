@@ -18,6 +18,8 @@ const FOOD_RELEASE_MS = 45 * 60 * 1000;
 const MIN_AHEAD_MS = 2 * 3600 * 1000;
 const MAX_AHEAD_MS = 90 * 24 * 3600 * 1000;
 const lateRideFee = () => Math.max(0, Number(process.env.APP_PLAN_LATE_RIDE_FEE_CENTS) || 1000);
+const conciergeFee = () => Math.max(100, Number(process.env.APP_CONCIERGE_FEE_CENTS) || 1500);
+const CONCIERGE_MIN_AHEAD_MS = 6 * 3600 * 1000;
 const JSON_H = { 'Content-Type': 'application/json' };
 const TZ = 'America/New_York';
 const when = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TZ });
@@ -65,6 +67,28 @@ async function charge(stripe, user, amount, description, metadata, key, descript
     ...(user.email ? { receipt_email: user.email } : {}),
     description: description.slice(0, 300), statement_descriptor_suffix: descriptor, metadata,
   }, { idempotencyKey: key });
+}
+
+// ---- concierge-arranged items (restaurant reservations, ...) ----------------------------------
+// The traveler pays a flat planning fee when they ask. A real concierge arranges it and confirms (admin-trip-plan.js).
+// Cancel before it is confirmed = full refund; after = the fee stays (the concierge already did the work).
+
+function parseConciergeWhen(raw) {
+  const d = new Date(String(raw || ''));
+  if (isNaN(d.getTime())) return { error: 'Pick a date and time.' };
+  const ms = d.getTime() - Date.now();
+  if (ms < CONCIERGE_MIN_AHEAD_MS) return { error: 'Ask your concierge at least 6 hours ahead so there is time to arrange it.' };
+  if (ms > MAX_AHEAD_MS) return { error: 'You can plan up to 90 days ahead.' };
+  return { date: d };
+}
+
+async function refundFee(item) {
+  const stripe = stripeClient();
+  if (!stripe || !item.fee_pi) return { ok: false };
+  try {
+    await stripe.refunds.create({ payment_intent: item.fee_pi, reason: 'requested_by_customer' }, { idempotencyKey: `concierge-refund-${item.id}` });
+    return { ok: true };
+  } catch (e) { console.error('CONCIERGE REFUND FAILED', item.id, e.message); return { ok: false }; }
 }
 
 // ---- releasing -------------------------------------------------------------------------
@@ -168,6 +192,19 @@ async function release(item) {
 
 // -> { ok, fee_cents, refunded_cents } | { ok:false, error }
 async function cancel(item) {
+  if (item.kind === 'concierge') {
+    if (item.status === 'requested') {
+      const row = (await patchRows('trip_plan_items', `id=eq.${item.id}&status=eq.requested`, { status: 'cancelled', updated_at: new Date().toISOString() }))[0];
+      if (!row) return { ok: false, error: 'This request can no longer be cancelled.' };
+      const rf = await refundFee(item);
+      return { ok: true, fee_cents: 0, refunded_cents: rf.ok ? item.quote_cents : 0 };
+    }
+    if (item.status === 'confirmed') {
+      const row = (await patchRows('trip_plan_items', `id=eq.${item.id}&status=eq.confirmed`, { status: 'cancelled', fee_cents: item.quote_cents, updated_at: new Date().toISOString() }))[0];
+      return row ? { ok: true, fee_cents: item.quote_cents, refunded_cents: 0 } : { ok: false, error: 'This can no longer be cancelled.' };
+    }
+    return { ok: false, error: 'This can no longer be cancelled.' };
+  }
   const late = Date.now() > new Date(item.scheduled_for).getTime() - FREE_CANCEL_MIN * 60000;
   if (item.status === 'planned' || item.status === 'failed') {
     const row = (await patchRows('trip_plan_items', `id=eq.${item.id}&status=in.(planned,failed)`, { status: 'cancelled', updated_at: new Date().toISOString() }))[0];
@@ -215,4 +252,4 @@ async function cancel(item) {
   return { ok: true, fee_cents: fee, refunded_cents: refunded };
 }
 
-module.exports = { FREE_CANCEL_MIN, parseWhen, releaseAt, cardFor, release, cancel, when, get, patchRows, stripeClient, lateRideFee };
+module.exports = { conciergeFee, parseConciergeWhen, refundFee, charge, FREE_CANCEL_MIN, parseWhen, releaseAt, cardFor, release, cancel, when, get, patchRows, stripeClient, lateRideFee };
