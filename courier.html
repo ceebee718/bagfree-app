@@ -327,7 +327,9 @@
           b.innerHTML = '<b></b><span class="pill"></span><small></small>';
           b.querySelector('b').textContent = o.order_number;
           b.querySelector('.pill').textContent = o.status;
-          b.querySelector('small').textContent = (o.service_label || '') + ' · ' + (o.delivery_address || o.location_label || '');
+          const by = o.deliver_by ? new Date(o.deliver_by).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+          b.querySelector('small').textContent = (o.delivery_tier === 'rush' ? 'RUSH, deliver by ' + by + ' · ' : (by ? 'Deliver by ' + by + ' · ' : '')) + (o.service_label || '') + ' · ' + (o.delivery_address || o.location_label || '');
+          if (o.delivery_tier === 'rush') b.querySelector('.pill').textContent = 'RUSH · ' + o.status;
           b.onclick = () => openJob(o);
           $('orders').appendChild(b);
         });
