@@ -63,6 +63,16 @@ exports.handler = async function(event) {
     const user = userData.user;
     const userId = user.id;
 
+    // Don't delete while something is still in motion (a ride, food order or planned item).
+    const busy = [
+      await admin.from('rides').select('id').eq('user_id', userId).in('status', ['scheduled', 'requested', 'driverAssigned', 'arriving', 'pickedUp', 'inProgress']).limit(1),
+      await admin.from('food_orders').select('id').eq('user_id', userId).in('status', ['placed', 'accepted', 'ready', 'pickedUp']).limit(1),
+      await admin.from('trip_plan_items').select('id').eq('user_id', userId).in('status', ['planned', 'released']).limit(1),
+    ];
+    if (busy.some((r) => r && r.data && r.data.length)) {
+      return { statusCode: 409, headers: cors, body: JSON.stringify({ error: 'Finish or cancel your active rides, food orders and planned trips first, then try again.' }) };
+    }
+
     // Best-effort cleanup of app-owned user data. Ignore missing tables.
     const cleanupTables = [
       { table: 'profiles', column: 'id' },
