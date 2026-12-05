@@ -1351,10 +1351,10 @@ input,select,textarea{outline:none}
           <h3 class="sj-card-name">Second Journey</h3>
           <p class="sj-card-desc">For travelers who simply want to travel lighter. Perfect for weekend trips.</p>
           <div class="sj-card-price">
-            <span class="sj-price-main">$9<span class="sj-price-cents">.99</span></span>
+            <span class="sj-price-main">$14<span class="sj-price-cents">.99</span></span>
             <span class="sj-price-period">/month</span>
           </div>
-          <div class="sj-card-annual">or $105/year <em>(save $24)</em></div>
+          <div class="sj-card-annual">or $144/year <em>(save $36)</em></div>
           <ul class="sj-card-features">
             <li><span class="sj-check">✓</span> Second Journey™ included</li>
             <li><span class="sj-check">✓</span> Explorer — up to 3 days</li>
@@ -1371,10 +1371,10 @@ input,select,textarea{outline:none}
           <h3 class="sj-card-name">Emerald</h3>
           <p class="sj-card-desc">For travelers who want Second Journey™ and local experiences. Extended getaways.</p>
           <div class="sj-card-price">
-            <span class="sj-price-main">$39</span>
+            <span class="sj-price-main">$44</span>
             <span class="sj-price-period">/month</span>
           </div>
-          <div class="sj-card-annual">or $372/year <em>(save $96)</em></div>
+          <div class="sj-card-annual">or $444/year <em>(save $84)</em></div>
           <ul class="sj-card-features">
             <li><span class="sj-check">✓</span> Everything in Second Journey</li>
             <li><span class="sj-check">✓</span> Voyager — up to 5 days</li>
@@ -1391,10 +1391,10 @@ input,select,textarea{outline:none}
           <h3 class="sj-card-name">Gold</h3>
           <p class="sj-card-desc">For travelers seeking a fully curated experience. Perfect for week-long stays.</p>
           <div class="sj-card-price">
-            <span class="sj-price-main">$69</span>
+            <span class="sj-price-main">$79</span>
             <span class="sj-price-period">/month</span>
           </div>
-          <div class="sj-card-annual">or $650/year <em>(save $168)</em></div>
+          <div class="sj-card-annual">or $792/year <em>(save $156)</em></div>
           <ul class="sj-card-features">
             <li><span class="sj-check">✓</span> Everything in Emerald</li>
             <li><span class="sj-check">✓</span> Adventurer — up to 7 days</li>
@@ -1806,41 +1806,41 @@ const BUNDLES = [
     "id": "sj-3day", "vendor": "second-journey",
     "title": "3-Day Second Journey Bundle",
     "category": "unisex",
-    "tagline": "Travel light for a long weekend. Curated clothing for 3 days — delivered before you arrive, picked up after your stay. Requires Second Journey membership ($9.99/mo).",
-    "price": 9.99,
+    "tagline": "Travel light for a long weekend. Curated clothing for 3 days — delivered before you arrive, picked up after your stay. Requires Second Journey membership ($14.99/mo).",
+    "price": 14.99,
     "image": "/images/bundles/3-day-second-journey-bundle.png",
     "units": 50,
     "sj_tier": "3day",
     "sj_days": 3,
     "sj_membership": true,
-    "sj_annual": "$105/yr (save $24)"
+    "sj_annual": "$144/yr (save $36)"
   },
   {
     "id": "sj-5day", "vendor": "second-journey",
     "title": "5-Day Emerald Bundle",
     "category": "unisex",
-    "tagline": "Extended getaway — a complete 5-day travel wardrobe. Everything in Second Journey plus Voyager perks. Requires Emerald membership ($39/mo).",
-    "price": 39,
+    "tagline": "Extended getaway — a complete 5-day travel wardrobe. Everything in Second Journey plus Voyager perks. Requires Emerald membership ($44/mo).",
+    "price": 44,
     "image": "/images/bundles/5-day-emerald-bundle.png",
     "units": 50,
     "sj_tier": "5day",
     "sj_days": 5,
     "sj_membership": true,
-    "sj_annual": "$372/yr (save $96)",
+    "sj_annual": "$444/yr (save $84)",
     "badge": "Most Popular"
   },
   {
     "id": "sj-7day", "vendor": "second-journey",
     "title": "7-Day Gold Bundle",
     "category": "unisex",
-    "tagline": "The full week, fully curated. A 7-day wardrobe with dedicated concierge and priority delivery. Requires Gold membership ($69/mo).",
-    "price": 69,
+    "tagline": "The full week, fully curated. A 7-day wardrobe with dedicated concierge and priority delivery. Requires Gold membership ($79/mo).",
+    "price": 79,
     "image": "https://valetbynuor.com/cdn/shop/files/ChatGPTImageAug23_2025_02_11_28PM.png?v=1755972741&width=800",
     "units": 50,
     "sj_tier": "7day",
     "sj_days": 7,
     "sj_membership": true,
-    "sj_annual": "$650/yr (save $168)"
+    "sj_annual": "$792/yr (save $156)"
   }
 ];
 
@@ -2885,7 +2885,7 @@ function openMembershipCheck(tier, bundleId) {
   state.sjPendingBundleId = bundleId;
 
   const tierNames = { '3day': 'Second Journey', '5day': 'Emerald', '7day': 'Gold' };
-  const tierPrices = { '3day': '$9.99/mo', '5day': '$39/mo', '7day': '$69/mo' };
+  const tierPrices = { '3day': '$14.99/mo', '5day': '$44/mo', '7day': '$79/mo' };
 
   document.getElementById('memberTierDesc').textContent =
     'The ' + (tierNames[tier] || tier) + ' bundle requires an active ' + (tierNames[tier] || '') + ' membership (' + (tierPrices[tier] || '') + ').';
@@ -3035,9 +3035,9 @@ document.addEventListener('keydown', function(e) {
 // ─── SECOND JOURNEY TIER SELECTION ───
 const SJ_TIERS = {
   trial: { name: 'Explorer (2-Day Trial)', days: 2, price: 5, membership: false },
-  '3day': { name: 'Second Journey (3-Day)', days: 3, price: 9.99, membership: true },
-  '5day': { name: 'Emerald (5-Day)', days: 5, price: 39, membership: true },
-  '7day': { name: 'Gold (7-Day)', days: 7, price: 69, membership: true },
+  '3day': { name: 'Second Journey (3-Day)', days: 3, price: 14.99, membership: true },
+  '5day': { name: 'Emerald (5-Day)', days: 5, price: 44, membership: true },
+  '7day': { name: 'Gold (7-Day)', days: 7, price: 79, membership: true },
 };
 
 // Called from the standalone pricing section at the bottom of the page.

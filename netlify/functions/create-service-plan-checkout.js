@@ -5,17 +5,20 @@ const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 const SERVICE_PLANS = {
   secondjourney: {
     name: 'Second Journey Service Plan',
-    amount: 999,
+    amount: 1499,
+    annualAmount: 14400,
     description: 'Physical clothing rental, hotel delivery, laundry/return handling, and real-world travel services.'
   },
   emerald: {
     name: 'Emerald Travel Service Plan',
-    amount: 3900,
+    amount: 4400,
+    annualAmount: 44400,
     description: 'Expanded physical clothing rental, hotel delivery, concierge fulfillment, and real-world travel services.'
   },
   gold: {
     name: 'Gold Concierge Travel Service Plan',
-    amount: 6900,
+    amount: 7900,
+    annualAmount: 79200,
     description: 'Concierge physical travel services, clothing rental, priority delivery, laundry/return handling, and offline fulfillment.'
   }
 };
@@ -46,6 +49,7 @@ exports.handler = async function(event) {
     const tier = String(body.tier || '').toLowerCase();
     const email = String(body.email || '').trim();
     const plan = SERVICE_PLANS[tier];
+    const annual = String(body.billing || '').toLowerCase() === 'annual';
 
     if (!plan) {
       return {
@@ -73,9 +77,9 @@ exports.handler = async function(event) {
         {
           price_data: {
             currency: 'usd',
-            unit_amount: plan.amount,
+            unit_amount: annual ? plan.annualAmount : plan.amount,
             product_data: {
-              name: plan.name,
+              name: annual ? plan.name + ' (annual)' : plan.name,
               description: plan.description
             }
           },
@@ -85,6 +89,7 @@ exports.handler = async function(event) {
       metadata: {
         type: 'real_world_service_plan',
         tier,
+        billing: annual ? 'annual' : 'monthly',
         email,
         note: 'Physical/offline BagFree travel services only. No digital subscription, virtual goods, or app feature unlock.'
       },

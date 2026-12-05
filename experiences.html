@@ -305,7 +305,7 @@ html.light .exp-card-example .exp-example-ribbon{background:rgba(201,169,110,0.9
   <div class="access-grid">
     <div class="access-card">
       <div class="access-card-name">Second Journey</div>
-      <div class="access-card-price">$9.99/mo</div>
+      <div class="access-card-price">$14.99/mo</div>
       <ul class="access-card-features">
         <li><span class="ck">✓</span> Standard experiences</li>
         <li><span class="ck">✓</span> Book &amp; pay online</li>
@@ -317,7 +317,7 @@ html.light .exp-card-example .exp-example-ribbon{background:rgba(201,169,110,0.9
     </div>
     <div class="access-card featured">
       <div class="access-card-name">Emerald</div>
-      <div class="access-card-price">$39/mo</div>
+      <div class="access-card-price">$44/mo</div>
       <ul class="access-card-features">
         <li><span class="ck">✓</span> Standard experiences</li>
         <li><span class="ck">✓</span> ✦ Gold experiences</li>
@@ -329,7 +329,7 @@ html.light .exp-card-example .exp-example-ribbon{background:rgba(201,169,110,0.9
     </div>
     <div class="access-card">
       <div class="access-card-name">Gold</div>
-      <div class="access-card-price">$69/mo</div>
+      <div class="access-card-price">$79/mo</div>
       <ul class="access-card-features">
         <li><span class="ck">✓</span> All standard + Gold</li>
         <li><span class="ck">✓</span> Priority booking</li>
@@ -583,7 +583,7 @@ function bookExperience(id) {
 
   // Gold tier check
   if (exp.tier === 'gold') {
-    alert('✦ Gold Experience: "' + exp.title + '" — $' + exp.price + '/person.\n\nGold experiences require a Gold membership ($69/mo).\n\nThis feature is coming soon. Visit bagfree.app/membership.html to upgrade, or contact hello@bagfree.app.');
+    alert('✦ Gold Experience: "' + exp.title + '" — $' + exp.price + '/person.\n\nGold experiences require a Gold membership ($79/mo).\n\nThis feature is coming soon. Visit bagfree.app/membership.html to upgrade, or contact hello@bagfree.app.');
     return;
   }
 
@@ -598,7 +598,7 @@ function requestInvite(id) {
 }
 
 function contactCurator(name) {
-  alert('Message ' + name + '\n\nCurator messaging requires an Emerald ($39/mo) or Gold ($69/mo) membership.\n\nVisit bagfree.app/membership.html to upgrade.');
+  alert('Message ' + name + '\n\nCurator messaging requires an Emerald ($44/mo) or Gold ($79/mo) membership.\n\nVisit bagfree.app/membership.html to upgrade.');
 }
 
 // Initial render

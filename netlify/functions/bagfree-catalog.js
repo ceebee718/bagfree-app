@@ -68,17 +68,17 @@ const BAGFREE_CATALOG = Object.freeze({
   },
   'sj-3day': {
     title: '3-Day Second Journey Bundle',
-    unitAmount: 999,
+    unitAmount: 1499,
     image: null,
   },
   'sj-5day': {
     title: '5-Day Emerald Bundle',
-    unitAmount: 3900,
+    unitAmount: 4400,
     image: null,
   },
   'sj-7day': {
     title: '7-Day Gold Bundle',
-    unitAmount: 6900,
+    unitAmount: 7900,
     image: 'https://valetbynuor.com/cdn/shop/files/ChatGPTImageAug23_2025_02_11_28PM.png?v=1755972741&width=800',
   },
 });

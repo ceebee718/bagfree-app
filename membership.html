@@ -189,8 +189,8 @@ html.light .ft{border-color:rgba(0,0,0,0.08)}
       <div class="tc-name">Second Journey</div>
       <div class="tc-usage">&#8635; 1 trip / month</div>
       <div class="tc-tag">For travelers who simply want to travel lighter.</div>
-      <div class="tc-price" data-t="s">$9.99<span> service term</span></div>
-      <div class="tc-ann">or $96 service term (save $24)</div>
+      <div class="tc-price" data-t="s">$14.99<span> service term</span></div>
+      <div class="tc-ann">or $144 service term (save $36)</div>
       <div class="tc-div"></div>
 
       <div class="bg-l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22c-4-4-8-7.5-8-12a8 8 0 0116 0c0 4.5-4 8-8 12z"/></svg> Second Journey™</div>
@@ -217,8 +217,8 @@ html.light .ft{border-color:rgba(0,0,0,0.08)}
       <div class="tc-name">Emerald</div>
       <div class="tc-usage">&#8635; 1 trip / month</div>
       <div class="tc-tag">For travelers who want Second Journey™ and local experiences.</div>
-      <div class="tc-price" data-t="e">$39<span> service term</span></div>
-      <div class="tc-ann">or $372 service term (save $96)</div>
+      <div class="tc-price" data-t="e">$44<span> service term</span></div>
+      <div class="tc-ann">or $444 service term (save $84)</div>
       <div class="tc-div"></div>
 
       <div class="bg-l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22c-4-4-8-7.5-8-12a8 8 0 0116 0c0 4.5-4 8-8 12z"/></svg> Second Journey™</div>
@@ -258,8 +258,8 @@ html.light .ft{border-color:rgba(0,0,0,0.08)}
       <div class="tc-name">Gold</div>
       <div class="tc-usage">&#8635; 2 trips / month</div>
       <div class="tc-tag">For travelers seeking a fully curated experience.</div>
-      <div class="tc-price" data-t="g">$69<span> service term</span></div>
-      <div class="tc-ann">or $660 service term (save $168)</div>
+      <div class="tc-price" data-t="g">$79<span> service term</span></div>
+      <div class="tc-ann">or $792 service term (save $156)</div>
       <div class="tc-div"></div>
 
       <div class="bg-l"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22c-4-4-8-7.5-8-12a8 8 0 0116 0c0 4.5-4 8-8 12z"/></svg> Second Journey™</div>
@@ -371,19 +371,19 @@ html.light .ft{border-color:rgba(0,0,0,0.08)}
 
 <script>
 var SU='https://hxxthwgshzicllpwrviv.supabase.co',SK='sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr';
-var bc='m',P={s:{m:'$9.99',a:'$8'},e:{m:'$39',a:'$31'},g:{m:'$69',a:'$55'}};
+var bc='m',P={s:{m:'$14.99',a:'$12'},e:{m:'$44',a:'$37'},g:{m:'$79',a:'$66'}};
 var pendingTier = null;
 
 var TIER_INFO = {
-  secondjourney: { name:'Second Journey', bundle:'sj-3day', price:9.99, annual:'or $96 service term (save $24)', days:3,
-    stripePriceStandard: 'price_1TkYX5PRxFcXOr253mq2oL1L',
-    stripePriceMultiTrip:  'price_1TkZRvPRxFcXOr255e9tSWUX' },
-  emerald: { name:'Emerald', bundle:'sj-5day', price:39, annual:'or $372 service term (save $96)', days:5,
-    stripePriceStandard: 'price_1TkYZjPRxFcXOr25i4Ew03O0',
-    stripePriceMultiTrip:  'price_1TkZZRPRxFcXOr25U6huubzf' },
-  gold: { name:'Gold', bundle:'sj-7day', price:69, annual:'or $660 service term (save $168)', days:7,
-    stripePriceStandard: 'price_1TkYarPRxFcXOr25tLzjiYrF',
-    stripePriceMultiTrip:  'price_1TkZdIPRxFcXOr25bIesxZdz' }
+  secondjourney: { name:'Second Journey', bundle:'sj-3day', price:14.99, annual:'or $144 service term (save $36)', days:3,
+    stripePriceStandard: 'price_1UjQrPPRxFcXOr25wwvjABuH',
+    stripePriceMultiTrip:  'price_1UjR5LPRxFcXOr255S8xW6b9' },
+  emerald: { name:'Emerald', bundle:'sj-5day', price:44, annual:'or $444 service term (save $84)', days:5,
+    stripePriceStandard: 'price_1UjQuXPRxFcXOr25sVANT9Sk',
+    stripePriceMultiTrip:  'price_1UjR6bPRxFcXOr25SNSyw0gS' },
+  gold: { name:'Gold', bundle:'sj-7day', price:79, annual:'or $792 service term (save $156)', days:7,
+    stripePriceStandard: 'price_1UjR1DPRxFcXOr25ZQ1ddROH',
+    stripePriceMultiTrip:  'price_1UjR7sPRxFcXOr25W5UJM9P6' }
 };
 
 function setB(c){bc=c;var t=document.getElementById('trk'),lm=document.getElementById('lm'),la=document.getElementById('la'),sv=document.getElementById('sv');if(c==='a'){t.classList.add('an');lm.classList.remove('on');la.classList.add('on');sv.style.opacity='1';}else{t.classList.remove('an');lm.classList.add('on');la.classList.remove('on');sv.style.opacity='0.4';}document.querySelectorAll('.tc-price').forEach(function(el){var k=el.getAttribute('data-t');if(k&&P[k]){el.innerHTML=P[k][c]+'<span>/'+(c==='a'?'mo (billed yearly)':'month')+'</span>';}});}
