@@ -72,6 +72,20 @@ exports.handler = async (event) => {
     return reply(200, { ok: true, id: row.id, menu });
   }
 
+  if (body.action === 'feature') {
+    // Admin gives (or removes) a free Featured placement, e.g. for a founding partner. days: 0 removes it.
+    const id = String(body.id || '');
+    if (!/^[0-9a-f-]{36}$/.test(id)) return reply(400, { error: 'Bad id' });
+    const days = Math.max(0, Math.min(365, Math.floor(Number(body.days) || 0)));
+    const g = await fetch(`${url}/rest/v1/restaurants?id=eq.${id}&select=lat,lng,address&limit=1`, { headers: serviceHeaders() });
+    const cur = g.ok ? (await g.json())[0] : null;
+    if (!cur) return reply(404, { error: 'Restaurant not found.' });
+    const patch = days ? { featured_until: new Date(Date.now() + days * 86400000).toISOString(), featured_city: require('./lib/featured').cityFor(cur) } : { featured_until: null };
+    const r = await fetch(`${url}/rest/v1/restaurants?id=eq.${id}`, { method: 'PATCH', headers: serviceHeaders({ ...json, Prefer: 'return=minimal' }), body: JSON.stringify(patch) });
+    if (!r.ok) return reply(502, { error: 'Could not update.' });
+    return reply(200, { ok: true });
+  }
+
   if (body.decision) {
     const id = String(body.id || '');
     if (!/^[0-9a-f-]{36}$/.test(id)) return reply(400, { error: 'Bad id' });

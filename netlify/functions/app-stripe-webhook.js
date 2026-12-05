@@ -18,6 +18,21 @@ const bgCheck = require('./lib/bg-check');
 const checkrLib = require('./lib/checkr');
 const referrals = require('./lib/referrals');
 
+// Turns a restaurant's Featured placement on/off to match its Stripe subscription.
+async function setFeatured(restaurantId, city, sub) {
+  const { url } = envCfg();
+  const json = { 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+  const live = ['active', 'trialing'].includes(sub.status);
+  const end = referrals.periodEnd(sub);
+  const until = live && end ? end : null;           // off as soon as payment stops or it is cancelled
+  const a = await fetch(`${url}/rest/v1/restaurants?id=eq.${encodeURIComponent(restaurantId)}`, { method: 'PATCH', headers: serviceHeaders(json),
+    body: JSON.stringify({ featured_until: until, ...(until ? { featured_city: city || null } : {}) }) });
+  if (!a.ok) throw new Error('restaurant update failed ' + a.status);
+  const b = await fetch(`${url}/rest/v1/restaurant_featured?on_conflict=restaurant_id`, { method: 'POST', headers: serviceHeaders({ ...json, Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify({ restaurant_id: restaurantId, stripe_sub_id: sub.id, city: city || null, status: sub.status, current_period_end: end, updated_at: new Date().toISOString() }) });
+  if (!b.ok) throw new Error('featured record failed ' + b.status);
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return { statusCode: 405, body: 'Method not allowed' };
 
@@ -51,6 +66,15 @@ exports.handler = async (event) => {
         return { statusCode: 500, body: 'Could not grant membership' };
       }
     }
+    if (session.metadata && session.metadata.type === 'restaurant_featured' && session.subscription && session.payment_status === 'paid') {
+      try {
+        const sub = await stripe.subscriptions.retrieve(session.subscription);
+        await setFeatured(session.metadata.restaurant_id, session.metadata.city, sub);
+      } catch (e) {
+        console.error('app-stripe-webhook could not feature restaurant', e);
+        return { statusCode: 500, body: 'Could not feature restaurant' };   // Stripe will retry
+      }
+    }
     if (session.metadata && session.metadata.type === 'driver_bg_fee' && session.payment_status === 'paid') {
       try {
         // Fee paid: mark it (once), then start the Checkr check right away.
@@ -80,6 +104,14 @@ exports.handler = async (event) => {
         return { statusCode: 500, body: 'Could not create ride' };   // Stripe will retry
       }
     }
+  }
+
+  // Featured restaurant renewal / end.
+  if ((stripeEvent.type === 'customer.subscription.deleted' || stripeEvent.type === 'customer.subscription.updated')
+      && stripeEvent.data.object.metadata && stripeEvent.data.object.metadata.type === 'restaurant_featured') {
+    const sub = stripeEvent.data.object;
+    try { await setFeatured(sub.metadata.restaurant_id, sub.metadata.city, sub); }
+    catch (e) { console.error('app-stripe-webhook could not update featured restaurant', e); return { statusCode: 500, body: 'Could not update featured restaurant' }; }
   }
 
   // Subscription ended or stopped being paid: back to no membership (only if it is the one on file).
