@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token wallet tools</title>
+<meta name="robots" content="noindex,nofollow">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--noir:#0d1a32;--gold:#c9a96e;--white:#fdfcf8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:var(--noir);color:rgba(253,252,248,.85);min-height:100vh;padding:1.5rem;display:flex;justify-content:center}
+.card{width:100%;max-width:560px;border:1px solid rgba(201,169,110,.25);padding:1.8rem 1.5rem}
+h1{font-weight:300;font-size:1.7rem;color:var(--white);margin-bottom:.4rem}
+h2{font-size:.75rem;letter-spacing:2px;text-transform:uppercase;color:var(--gold);margin:1.4rem 0 .5rem}
+p,li{font-size:.85rem;line-height:1.55;color:rgba(253,252,248,.65)}
+.warn{border:1px solid #b5754a;background:rgba(181,117,74,.12);padding:.7rem .8rem;margin:.8rem 0;font-size:.8rem;color:#f0c9a8}
+label{display:block;font-size:.72rem;color:rgba(253,252,248,.55);margin:.7rem 0 .25rem}
+input,select{width:100%;padding:.7rem;background:rgba(255,255,255,.05);border:1px solid rgba(201,169,110,.3);color:var(--white);font:400 .9rem 'DM Sans',sans-serif}
+select option{color:#000}
+.btn{display:block;width:100%;padding:.85rem;background:var(--gold);color:#0a1226;border:0;font:600 .78rem 'DM Sans',sans-serif;letter-spacing:2px;text-transform:uppercase;cursor:pointer;margin-top:.9rem}
+.btn.ghost{background:none;color:var(--gold);border:1px solid rgba(201,169,110,.45)}
+.btn:disabled{opacity:.45;cursor:default}
+pre{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,monospace;background:rgba(255,255,255,.05);padding:.7rem;margin-top:.6rem;color:rgba(253,252,248,.8)}
+.err{color:#e8a0a0}.ok{color:#9fd3a8}.hide{display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Token wallet tools</h1>
+  <p>Check a Solana token and send it from your own wallet. Your private key never touches this page: your wallet app (Phantom) asks you to approve every transfer.</p>
+  <div class="warn">This page is separate from BAG Rewards points on purpose. Do not use it to give tokens to customers until your legal and accounting review is done.</div>
+
+  <h2>1. Connect</h2>
+  <label for="net">Network</label>
+  <select id="net"><option value="devnet">Devnet (test, free)</option><option value="mainnet">Mainnet (real tokens)</option></select>
+  <label for="rpc">RPC address (optional, for a faster private endpoint)</label>
+  <input id="rpc" placeholder="leave blank for the public one">
+  <button class="btn" id="connect" type="button">Connect Phantom</button>
+  <pre id="wallet" class="hide"></pre>
+
+  <h2>2. Token</h2>
+  <label for="mint">Token mint address</label>
+  <input id="mint" placeholder="Paste the token's mint address" autocomplete="off" spellcheck="false">
+  <button class="btn ghost" id="lookup" type="button">Check token</button>
+  <pre id="info" class="hide"></pre>
+
+  <h2>3. Send</h2>
+  <label for="to">Recipient wallet address</label>
+  <input id="to" autocomplete="off" spellcheck="false">
+  <label for="amt">Amount (in whole tokens, e.g. 12.5)</label>
+  <input id="amt" inputmode="decimal" autocomplete="off">
+  <button class="btn" id="preview" type="button">Review transfer</button>
+  <pre id="review" class="hide"></pre>
+  <div id="confirmbox" class="hide">
+    <label for="confirm" id="confirmlabel">Type SEND to confirm</label>
+    <input id="confirm" autocomplete="off">
+    <button class="btn" id="send" type="button">Approve in Phantom</button>
+  </div>
+  <pre id="result" class="hide"></pre>
+</div>
+
+<script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+<script>
+(function () {
+  var W = window.solanaWeb3;
+  var $ = function (id) { return document.getElementById(id); };
+  var TOKEN = new W.PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+  var TOKEN22 = new W.PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
+  var ATAPROG = new W.PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+  var provider = null, owner = null, mintInfo = null, pending = null;
+
+  function show(id, text, cls) { var e = $(id); e.className = cls || ''; e.textContent = text; }
+  function conn() {
+    var custom = $('rpc').value.trim();
+    var url = custom || (($('net').value === 'mainnet') ? 'https://api.mainnet-beta.solana.com' : W.clusterApiUrl('devnet'));
+    return new W.Connection(url, 'confirmed');
+  }
+  function pk(s) { try { return new W.PublicKey(s.trim()); } catch (e) { return null; } }
+  function ata(o, mint, prog) { return W.PublicKey.findProgramAddressSync([o.toBytes(), prog.toBytes(), mint.toBytes()], ATAPROG)[0]; }
+  function toUnits(str, decimals) {
+    var m = /^(\d+)(?:\.(\d+))?$/.exec(str.trim());
+    if (!m) return null;
+    var frac = m[2] || '';
+    if (frac.length > decimals) return null;
+    return BigInt(m[1] + frac.padEnd(decimals, '0'));
+  }
+  function fromUnits(n, decimals) {
+    var s = n.toString().padStart(decimals + 1, '0');
+    var i = s.slice(0, s.length - decimals), f = s.slice(s.length - decimals).replace(/0+$/, '');
+    return f ? i + '.' + f : i;
+  }
+
+  $('connect').onclick = async function () {
+    provider = (window.phantom && window.phantom.solana) || window.solana;
+    if (!provider || !provider.isPhantom) return show('wallet', 'Phantom was not found. Install the Phantom browser extension or open this page inside the Phantom app.', 'err');
+    try {
+      var r = await provider.connect();
+      owner = r.publicKey;
+      var c = conn(), lamports = await c.getBalance(owner);
+      show('wallet', 'Connected: ' + owner.toBase58() + '\nSOL balance: ' + (lamports / 1e9) + ' SOL (needed for network fees)');
+    } catch (e) { show('wallet', 'Could not connect: ' + (e.message || e), 'err'); }
+  };
+
+  $('lookup').onclick = async function () {
+    var mint = pk($('mint').value);
+    if (!mint) return show('info', 'That is not a valid mint address.', 'err');
+    try {
+      var c = conn(), acc = await c.getParsedAccountInfo(mint);
+      var v = acc.value;
+      if (!v || !v.data || !v.data.parsed || v.data.parsed.type !== 'mint') { mintInfo = null; return show('info', 'No token found at that address on this network. Check the network setting above.', 'err'); }
+      var i = v.data.parsed.info;
+      mintInfo = { mint: mint, decimals: i.decimals, program: v.owner };
+      var lines = [
+        'Program: ' + (v.owner.equals(TOKEN22) ? 'Token-2022' : 'Standard SPL token'),
+        'Decimals: ' + i.decimals,
+        'Total supply: ' + fromUnits(BigInt(i.supply), i.decimals),
+        'Mint authority: ' + (i.mintAuthority || 'none (supply is fixed)'),
+        'Freeze authority: ' + (i.freezeAuthority || 'none'),
+      ];
+      if (i.mintAuthority) lines.push('Note: someone can still create more of this token.');
+      if (i.freezeAuthority) lines.push('Note: someone can freeze holders\' accounts.');
+      if (owner) {
+        var b = await c.getParsedTokenAccountsByOwner(owner, { mint: mint });
+        var total = 0n;
+        b.value.forEach(function (a) { total += BigInt(a.account.data.parsed.info.tokenAmount.amount); });
+        lines.push('Your balance: ' + fromUnits(total, i.decimals));
+      } else lines.push('Connect your wallet to see your balance.');
+      show('info', lines.join('\n'));
+    } catch (e) { show('info', 'Lookup failed: ' + (e.message || e), 'err'); }
+  };
+
+  $('preview').onclick = async function () {
+    $('confirmbox').className = 'hide'; show('result', '', 'hide'); pending = null;
+    if (!provider || !owner) return show('review', 'Connect your wallet first.', 'err');
+    if (!mintInfo) return show('review', 'Check the token first.', 'err');
+    var to = pk($('to').value);
+    if (!to) return show('review', 'The recipient address is not valid.', 'err');
+    var units = toUnits($('amt').value, mintInfo.decimals);
+    if (units === null || units <= 0n) return show('review', 'Enter an amount with at most ' + mintInfo.decimals + ' decimal places.', 'err');
+    try {
+      var c = conn(), prog = mintInfo.program;
+      var src = ata(owner, mintInfo.mint, prog), dst = ata(to, mintInfo.mint, prog);
+      var bal = await c.getTokenAccountBalance(src).catch(function () { return null; });
+      if (!bal || BigInt(bal.value.amount) < units) return show('review', 'Your wallet does not hold enough of this token.', 'err');
+      var createAta = new W.TransactionInstruction({
+        programId: ATAPROG, data: new Uint8Array([1]), // create the recipient's token account if it does not exist
+        keys: [
+          { pubkey: owner, isSigner: true, isWritable: true }, { pubkey: dst, isSigner: false, isWritable: true },
+          { pubkey: to, isSigner: false, isWritable: false }, { pubkey: mintInfo.mint, isSigner: false, isWritable: false },
+          { pubkey: W.SystemProgram.programId, isSigner: false, isWritable: false }, { pubkey: prog, isSigner: false, isWritable: false },
+        ],
+      });
+      var data = new Uint8Array(10), dv = new DataView(data.buffer);
+      data[0] = 12; dv.setBigUint64(1, units, true); data[9] = mintInfo.decimals; // TransferChecked
+      var transfer = new W.TransactionInstruction({
+        programId: prog, data: data,
+        keys: [
+          { pubkey: src, isSigner: false, isWritable: true }, { pubkey: mintInfo.mint, isSigner: false, isWritable: false },
+          { pubkey: dst, isSigner: false, isWritable: true }, { pubkey: owner, isSigner: true, isWritable: false },
+        ],
+      });
+      var tx = new W.Transaction().add(createAta, transfer);
+      tx.feePayer = owner;
+      var bh = await c.getLatestBlockhash('confirmed');
+      tx.recentBlockhash = bh.blockhash;
+      var sim = await c.simulateTransaction(tx);
+      if (sim.value.err) return show('review', 'This transfer would fail: ' + JSON.stringify(sim.value.err) + '\n' + (sim.value.logs || []).slice(-3).join('\n'), 'err');
+      pending = { tx: tx, c: c, bh: bh };
+      var main = $('net').value === 'mainnet';
+      show('review', 'Send ' + fromUnits(units, mintInfo.decimals) + ' tokens\nFrom: ' + owner.toBase58() + '\nTo: ' + to.toBase58() + '\nNetwork: ' + (main ? 'MAINNET (real tokens)' : 'devnet (test)') + '\nThe recipient\'s token account is created if needed (about 0.002 SOL, paid by you).\nSimulation: OK');
+      $('confirmlabel').textContent = main ? 'Type SEND to confirm this real transfer' : 'Type SEND to confirm';
+      $('confirm').value = ''; $('confirmbox').className = '';
+    } catch (e) { show('review', 'Could not prepare the transfer: ' + (e.message || e), 'err'); }
+  };
+
+  $('send').onclick = async function () {
+    if (!pending) return;
+    if ($('confirm').value.trim() !== 'SEND') return show('result', 'Type SEND to confirm.', 'err');
+    var p = pending; pending = null; this.disabled = true;
+    try {
+      var r = await provider.signAndSendTransaction(p.tx); // Phantom shows the details and asks for approval
+      show('result', 'Sent. Waiting for confirmation...\n' + r.signature);
+      await p.c.confirmTransaction({ signature: r.signature, blockhash: p.bh.blockhash, lastValidBlockHeight: p.bh.lastValidBlockHeight }, 'confirmed');
+      show('result', 'Confirmed.\nSignature: ' + r.signature + '\nView: https://solscan.io/tx/' + r.signature + ($('net').value === 'mainnet' ? '' : '?cluster=devnet'), 'ok');
+    } catch (e) { show('result', 'Not sent: ' + (e.message || e), 'err'); }
+    this.disabled = false; $('confirmbox').className = 'hide';
+  };
+})();
+</script>
+</body>
+</html>
