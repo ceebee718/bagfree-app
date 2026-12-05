@@ -42,7 +42,7 @@ exports.handler = async (event) => {
     if (body.action === 'create') {
       const category = CATEGORIES.includes(body.category) ? body.category : 'other';
       const message = clean(body.message, 2000);
-      if (message.length < 5) return reply(400, { error: 'Please tell us what happened.' });
+      if (message.length < 5) return reply(400, { error: 'Please tell us a little more (at least 5 characters).' });
       // At most 5 new requests an hour per person.
       const since = new Date(Date.now() - 3600 * 1000).toISOString();
       if ((await get(`support_tickets?user_id=eq.${user.id}&created_at=gte.${since}&select=id&limit=6`)).length >= 5) return reply(429, { error: 'You have sent several requests already. We will get back to you soon.' });
