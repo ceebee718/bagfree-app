@@ -66,6 +66,18 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.body || '{}'); } catch {}
   const audit = (action, detail) => fetch(`${url}/rest/v1/rewards_audit_log`, { method: 'POST', headers: serviceHeaders(J), body: JSON.stringify({ actor: user.email || user.id, action, detail }) });
 
+  // ---- Member status: what the claim page needs. Reveals nothing unless the switch is on. ----
+  if (body.action === 'member_status') {
+    const flag = await get('rewards_flags?key=eq.token_link_enabled&select=value');
+    const on = !!(flag[0] && flag[0].value === true);
+    const ppt = Number(process.env.APP_TOKEN_POINTS_PER_TOKEN);
+    const ready = on && network() === 'mainnet-beta' && ppt > 0 && !!process.env.APP_TOKEN_MINT && !!treasury();
+    if (!ready) return reply(200, { available: false });
+    const prof = await get(`profiles?id=eq.${user.id}&select=rewards_points&limit=1`);
+    const recent = await get(`token_claims?user_id=eq.${user.id}&test=eq.false&select=points,status,signature,created_at&order=created_at.desc&limit=5`);
+    return reply(200, { available: true, balance: Number((prof[0] || {}).rewards_points) || 0, points_per_token: ppt, min_points: 500, daily_cap: Number(process.env.APP_TOKEN_DAILY_CAP_POINTS) || 5000, recent });
+  }
+
   // ---- Member claim (real) ----
   if (body.action === 'claim') {
     const flag = await get('rewards_flags?key=eq.token_link_enabled&select=value');

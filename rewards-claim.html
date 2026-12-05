@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BagFree rewards: link your wallet</title><meta name="robots" content="noindex,nofollow">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--noir:#0d1a32;--gold:#c9a96e;--white:#fdfcf8}*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:var(--noir);color:rgba(253,252,248,.85);min-height:100vh;display:flex;justify-content:center;padding:1.5rem}
+.card{width:100%;max-width:480px;border:1px solid rgba(201,169,110,.25);padding:2rem 1.6rem;margin-top:2vh;align-self:flex-start}
+h1{font-family:'Cormorant Garamond',serif;font-weight:300;font-size:2rem;color:var(--white);margin-bottom:.6rem}h1 em{color:var(--gold)}
+p{font-size:.9rem;line-height:1.6;color:rgba(253,252,248,.7);margin-bottom:.9rem}label{display:block;font-size:.75rem;color:rgba(253,252,248,.6);margin:.7rem 0 .25rem}
+input{width:100%;padding:.75rem;background:rgba(255,255,255,.05);border:1px solid rgba(201,169,110,.3);color:var(--white);font:400 .95rem 'DM Sans',sans-serif}
+.btn{display:block;width:100%;padding:.9rem;background:var(--gold);color:#0a1226;border:0;font:600 .8rem 'DM Sans',sans-serif;letter-spacing:2px;text-transform:uppercase;cursor:pointer;margin-top:1rem}.btn:disabled{opacity:.5}
+.msg{font-size:.85rem;margin-top:.8rem;color:#e8a0a0}.ok{color:#9fd3a8}.hide{display:none}small{display:block;font-size:.72rem;color:rgba(253,252,248,.45);margin-top:1rem;line-height:1.5}
+</style></head><body><div class="card"><h1>Link your <em>wallet</em></h1><div id="v"><p>Loading…</p></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(function(){
+var sb=window.supabase.createClient('https://hxxthwgshzicllpwrviv.supabase.co','sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr');
+var v=document.getElementById('v');
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function msg(t,ok){var m=$('msg');if(m){m.textContent=t||'';m.className='msg'+(ok?' ok':'')}}
+async function call(b){var s=await sb.auth.getSession();if(!s.data.session)throw new Error('signin');
+ var r=await fetch('/.netlify/functions/token-claim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.data.session.access_token},body:JSON.stringify(b)});
+ var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Request failed');return j}
+function signIn(){
+ v.innerHTML='<p>Sign in with the email you use for BagFree. We will email you a one-time link and code.</p><label for="em">Email</label><input id="em" type="email" autocomplete="email"><button class="btn" id="send">Email me a sign-in link</button><div id="cb" class="hide"><label for="cd">Or enter the code</label><input id="cd" inputmode="numeric" maxlength="8"><button class="btn" id="vf">Continue</button></div><div id="msg" class="msg"></div>';
+ $('send').onclick=async function(){var r=await sb.auth.signInWithOtp({email:$('em').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/rewards-claim.html'}});if(r.error)return msg('We could not find an account with that email.');$('cb').className='';msg('Check your email for a link or code.',true)};
+ $('vf').onclick=async function(){var r=await sb.auth.verifyOtp({email:$('em').value.trim(),token:$('cd').value.trim(),type:'email'});if(r.error)return msg('That code did not work.');load()};
+}
+async function load(){
+ var s=await sb.auth.getSession();if(!s.data.session)return signIn();
+ var d;try{d=await call({action:'member_status'})}catch(e){if(e.message==='signin')return signIn();v.innerHTML='<p>'+esc(e.message)+'</p>';return}
+ if(!d.available){v.innerHTML='<p>This feature is not available right now. Your points are safe and can still be used in the BagFree app.</p>';return}
+ var rec=(d.recent||[]).map(function(r){return '<p style="margin:0 0 .3rem"><small style="margin:0">'+esc(new Date(r.created_at).toLocaleDateString())+' · '+esc(r.points)+' pts · '+esc(r.status)+'</small></p>'}).join('');
+ v.innerHTML='<p>You have <b>'+esc(d.balance)+'</b> points. '+esc(d.points_per_token)+' points = 1 token. Minimum '+esc(d.min_points)+' points, up to '+esc(d.daily_cap)+' per day.</p>'+
+  '<label for="w">Your Solana wallet address (public address only)</label><input id="w" autocomplete="off" spellcheck="false">'+
+  '<label for="p">Points to exchange</label><input id="p" inputmode="numeric" value="'+esc(d.min_points)+'">'+
+  '<button class="btn" id="go">Exchange points</button><div id="msg" class="msg"></div>'+rec+
+  '<small>Never enter a seed phrase or private key anywhere. BagFree only needs your public address. Points are promotional, have no cash value, and exchanges cannot be reversed once sent. Check the address carefully.</small>';
+ $('go').onclick=async function(){
+  var pts=Math.floor(Number($('p').value)),w=$('w').value.trim();
+  if(!w||!(pts>=d.min_points))return msg('Enter your wallet address and at least '+d.min_points+' points.');
+  if(!confirm('Exchange '+pts+' points and send tokens to '+w+'? This cannot be undone.'))return;
+  this.disabled=true;
+  try{var r=await call({action:'claim',wallet:w,points:pts});msg('Sent! Transaction: '+r.signature,true);setTimeout(load,2500)}catch(e){this.disabled=false;msg(e.message)}
+ };
+}
+sb.auth.onAuthStateChange(function(e){if(e==='SIGNED_IN')load()});load();
+})();
+</script></body></html>
