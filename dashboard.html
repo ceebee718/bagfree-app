@@ -410,8 +410,8 @@ const { useState, useEffect, useRef } = React;
 /* ───────────────────── Config ───────────────────── */
 // Flip to true in production to restore the login redirect (matches account__6_.html).
 const REQUIRE_AUTH = false;
-const SB_URL = 'https://vkctidpaghpdlmleezvq.supabase.co';
-const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZrY3RpZHBhZ2hwZGxtbGVlenZxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUzMjI5MjgsImV4cCI6MjA5MDg5ODkyOH0.wKtG6XD6CwLy3rJDZc4S10-NqNr3fcCXHYOWJt_C628';
+const SB_URL = 'https://hxxthwgshzicllpwrviv.supabase.co';
+const SB_KEY = 'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr';
 const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
 
 /* ───────────────────── Icons (inline, no deps) ───────────────────── */
@@ -919,9 +919,9 @@ function App(){
         if(p.preferred_size) next.preferredSize=p.preferred_size;
         if(typeof p.bag_balance==='number'){next.value=p.bag_balance;next.pts=Math.round(p.bag_balance*100);}
       }
-      const {data:mems}=await sb.from('memberships').select('*').eq('user_id',u.id).eq('status','active').order('created_at',{ascending:false}).limit(1);
+      const {data:mems}=await sb.from('web_memberships').select('*').eq('user_id',u.id).eq('status','active').order('created_at',{ascending:false}).limit(1);
       if(mems&&mems.length){const tn={secondjourney:'Second Journey',emerald:'Emerald',gold:'Gold'};next.tier=tn[mems[0].tier]||mems[0].tier;}
-      const {data:orders}=await sb.from('orders').select('*').eq('user_id',u.id).order('created_at',{ascending:false}).limit(20);
+      const {data:orders}=await sb.from('web_orders').select('*').eq('user_id',u.id).order('created_at',{ascending:false}).limit(20);
       if(orders&&orders.length){
         next.orders=orders; // full history feeds the Recent Orders card
         const active=orders.filter(o=>['pending','confirmed','delivered'].includes(o.status));

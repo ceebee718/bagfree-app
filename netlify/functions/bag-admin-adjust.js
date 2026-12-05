@@ -44,9 +44,9 @@ exports.handler = async (event) => {
     return { statusCode: 401, headers: cors, body: 'Missing bearer token' };
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const anonKey = process.env.SUPABASE_ANON_KEY;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.APP_SUPABASE_URL || process.env.SUPABASE_URL;
+  const anonKey = process.env.APP_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+  const serviceKey = process.env.APP_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !anonKey || !serviceKey) {
     return { statusCode: 500, headers: cors, body: 'Server misconfigured' };
   }

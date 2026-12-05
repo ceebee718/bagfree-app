@@ -66,8 +66,8 @@ exports.handler = async (event) => {
   const userIdFromMetadata = session.metadata?.user_id;
 
   const supabase = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.APP_SUPABASE_URL || process.env.SUPABASE_URL,
+    process.env.APP_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { persistSession: false } }
   );
 
@@ -94,11 +94,11 @@ exports.handler = async (event) => {
 
   // Read the current earn rate from bag_rules.
   const { data: rule } = await supabase
-    .from('bag_rules')
+    .from('points_rules')
     .select('value')
-    .eq('key', 'earn_rate_per_dollar')
-    .single();
-  const earnRate = Number(rule?.value ?? 5);
+    .eq('key', 'order_points_per_dollar')
+    .maybeSingle();
+  const earnRate = Number(rule?.value ?? 2);
 
   // Stripe amounts are in cents. Convert to dollars, then multiply by earn rate.
   // Floor instead of round so we never over-credit (e.g., $9.99 → 49 points, not 50).

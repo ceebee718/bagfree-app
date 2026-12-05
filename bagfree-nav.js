@@ -184,8 +184,8 @@
   if (window.supabase && typeof window.supabase.createClient === 'function') {
     try {
       var sb = window.__bfClient || window.supabase.createClient(
-        'https://vkctidpaghpdlmleezvq.supabase.co',
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZrY3RpZHBhZ2hwZGxtbGVlenZxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUzMjI5MjgsImV4cCI6MjA5MDg5ODkyOH0.wKtG6XD6CwLy3rJDZc4S10-NqNr3fcCXHYOWJt_C628'
+        'https://hxxthwgshzicllpwrviv.supabase.co',
+        'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr'
       );
       window.__bfClient = sb;
       sb.auth.getSession().then(function (r) {

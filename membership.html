@@ -343,7 +343,7 @@ html.light .ft{border-color:rgba(0,0,0,0.08)}
     <div style="font-size:0.55rem;letter-spacing:3.5px;text-transform:uppercase;color:#5DCAA5;margin-bottom:0.6rem;font-weight:600">Second Journey™ Service Plan</div>
     <div style="font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:300;color:#fdfcf8;margin-bottom:0.3rem" id="modalTierName"></div>
     <div style="font-family:'Cormorant Garamond',serif;font-size:2rem;color:#c9a96e;margin-bottom:0.3rem" id="modalTierPrice"></div>
-    <div style="font-size:0.72rem;color:rgba(253,252,248,0.4);margin-bottom:1.4rem" id="modalTierMulti-trip Service"></div>
+    <div style="font-size:0.72rem;color:rgba(253,252,248,0.4);margin-bottom:1.4rem" id="modalTierMultiTrip"></div>
     <div style="display:flex;align-items:center;gap:0.4rem;padding:0.5rem 0.7rem;background:rgba(93,202,165,0.06);border:1px solid rgba(93,202,165,0.2);margin-bottom:0.8rem;font-size:0.65rem;color:rgba(253,252,248,0.5)">
       <span style="color:#5DCAA5">♻</span> Available in Savannah, Atlanta, Tampa &amp; Orlando.
     </div>
@@ -370,20 +370,20 @@ html.light .ft{border-color:rgba(0,0,0,0.08)}
 <style>@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}</style>
 
 <script>
-var SU='https://vkctidpaghpdlmleezvq.supabase.co',SK='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZrY3RpZHBhZ2hwZGxtbGVlenZxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUzMjI5MjgsImV4cCI6MjA5MDg5ODkyOH0.wKtG6XD6CwLy3rJDZc4S10-NqNr3fcCXHYOWJt_C628';
+var SU='https://hxxthwgshzicllpwrviv.supabase.co',SK='sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr';
 var bc='m',P={s:{m:'$9.99',a:'$8'},e:{m:'$39',a:'$31'},g:{m:'$69',a:'$55'}};
 var pendingTier = null;
 
 var TIER_INFO = {
   secondjourney: { name:'Second Journey', bundle:'sj-3day', price:9.99, annual:'or $96 service term (save $24)', days:3,
-    stripePriceStandard Service: 'price_1TkYX5PRxFcXOr253mq2oL1L',
-    stripePriceMulti-trip Service:  'price_1TkZRvPRxFcXOr255e9tSWUX' },
+    stripePriceStandard: 'price_1TkYX5PRxFcXOr253mq2oL1L',
+    stripePriceMultiTrip:  'price_1TkZRvPRxFcXOr255e9tSWUX' },
   emerald: { name:'Emerald', bundle:'sj-5day', price:39, annual:'or $372 service term (save $96)', days:5,
-    stripePriceStandard Service: 'price_1TkYZjPRxFcXOr25i4Ew03O0',
-    stripePriceMulti-trip Service:  'price_1TkZZRPRxFcXOr25U6huubzf' },
+    stripePriceStandard: 'price_1TkYZjPRxFcXOr25i4Ew03O0',
+    stripePriceMultiTrip:  'price_1TkZZRPRxFcXOr25U6huubzf' },
   gold: { name:'Gold', bundle:'sj-7day', price:69, annual:'or $660 service term (save $168)', days:7,
-    stripePriceStandard Service: 'price_1TkYarPRxFcXOr25tLzjiYrF',
-    stripePriceMulti-trip Service:  'price_1TkZdIPRxFcXOr25bIesxZdz' }
+    stripePriceStandard: 'price_1TkYarPRxFcXOr25tLzjiYrF',
+    stripePriceMultiTrip:  'price_1TkZdIPRxFcXOr25bIesxZdz' }
 };
 
 function setB(c){bc=c;var t=document.getElementById('trk'),lm=document.getElementById('lm'),la=document.getElementById('la'),sv=document.getElementById('sv');if(c==='a'){t.classList.add('an');lm.classList.remove('on');la.classList.add('on');sv.style.opacity='1';}else{t.classList.remove('an');lm.classList.add('on');la.classList.remove('on');sv.style.opacity='0.4';}document.querySelectorAll('.tc-price').forEach(function(el){var k=el.getAttribute('data-t');if(k&&P[k]){el.innerHTML=P[k][c]+'<span>/'+(c==='a'?'mo (billed yearly)':'month')+'</span>';}});}
@@ -398,7 +398,7 @@ function go(tier) {
   document.getElementById('modalTierName').textContent = info.name + ' Service Plan';
   var priceStr = bc === 'a' ? P[tier.charAt(0)] ? P[tier.charAt(0)].a : '$' + info.price : '$' + info.price;
   document.getElementById('modalTierPrice').textContent = priceStr + (bc === 'a' ? ' (billed yearly)' : ' service term');
-  document.getElementById('modalTierMulti-trip Service').textContent = bc === 'a' ? '' : info.annual;
+  document.getElementById('modalTierMultiTrip').textContent = bc === 'a' ? '' : info.annual;
 
   // Show modal
   var modal = document.getElementById('checkoutModal');
@@ -470,7 +470,7 @@ async function submitMemberCheckout() {
 
   // Call Netlify create-service-plan-checkout
   try {
-    var priceId = bc === 'a' ? info.stripePriceMulti-trip Service : info.stripePriceStandard Service;
+    var priceId = bc === 'a' ? info.stripePriceMultiTrip : info.stripePriceStandard;
     var res = await fetch('/.netlify/functions/create-service-plan-checkout', {
       method:'POST',
       headers:{'Content-Type':'application/json'},

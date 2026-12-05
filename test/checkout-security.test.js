@@ -181,7 +181,7 @@ test('paid Stripe webhook confirms order and credits rewards', async () => {
   const fakeSupabase = {
     createClient: () => ({
       from: (table) => {
-        if (table === 'orders') {
+        if (table === 'web_orders') {
           return {
             select: () => ({
               eq: (column, value) => {
@@ -207,12 +207,12 @@ test('paid Stripe webhook confirms order and credits rewards', async () => {
           };
         }
 
-        if (table === 'bag_rules') {
+        if (table === 'points_rules') {
           return {
             select: () => ({
               eq: (column, value) => {
                 assert.equal(column, 'key');
-                assert.equal(value, 'earn_rate_per_dollar');
+                assert.equal(value, 'order_points_per_dollar');
                 return {
                   maybeSingle: async () => ({
                     data: { value: 5 },

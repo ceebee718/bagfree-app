@@ -10,8 +10,8 @@
 // service_role key here.
 
 exports.handler = async function() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const url = process.env.APP_SUPABASE_URL || process.env.SUPABASE_URL;
+  const key = process.env.APP_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
     return {

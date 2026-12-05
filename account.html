@@ -401,8 +401,8 @@ html.light .tbl-badge{color:#1a1a2e}
 <div class="loading" id="loadingMsg">Loading your account...</div>
 
 <script>
-var SB_URL = 'https://vkctidpaghpdlmleezvq.supabase.co';
-var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZrY3RpZHBhZ2hwZGxtbGVlenZxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUzMjI5MjgsImV4cCI6MjA5MDg5ODkyOH0.wKtG6XD6CwLy3rJDZc4S10-NqNr3fcCXHYOWJt_C628';
+var SB_URL = 'https://hxxthwgshzicllpwrviv.supabase.co';
+var SB_KEY = 'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr';
 var sb = window.supabase.createClient(SB_URL, SB_KEY);
 var currentUser = null;
 var profile = null;
@@ -432,7 +432,8 @@ async function loadAccount() {
 
     // Stats
     document.getElementById('bagBalance').textContent = '$' + (profile.bag_balance || 0).toFixed(2);
-    document.getElementById('refCodeDisplay').textContent = profile.referral_code || '—';
+    document.getElementById('refCodeDisplay').textContent = '—';
+    sb.rpc('get_my_referral_code').then(function(r){ if (r && r.data) document.getElementById('refCodeDisplay').textContent = r.data; });
 
     // Assign curator based on city
     var CURATORS = {
@@ -459,7 +460,7 @@ async function loadAccount() {
     document.getElementById('pfDiet').value = profile.dietary_restrictions || '';
 
     // Load membership
-    var { data: mems } = await sb.from('memberships').select('*').eq('user_id', currentUser.id).eq('status', 'active').order('created_at', { ascending: false }).limit(1);
+    var { data: mems } = await sb.from('web_memberships').select('*').eq('user_id', currentUser.id).eq('status', 'active').order('created_at', { ascending: false }).limit(1);
     if (mems && mems.length > 0) {
       var m = mems[0];
       var tierNames = { secondjourney: 'Second Journey', emerald: 'Emerald', gold: 'Gold' };
@@ -471,7 +472,7 @@ async function loadAccount() {
     }
 
     // Load orders
-    var { data: orders } = await sb.from('orders').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false }).limit(20);
+    var { data: orders } = await sb.from('web_orders').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false }).limit(20);
     if (orders && orders.length > 0) {
       document.getElementById('totalOrders').textContent = orders.length;
       var spent = orders.reduce(function(s, o) { return s + (o.total || 0); }, 0);

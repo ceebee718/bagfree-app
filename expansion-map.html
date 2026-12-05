@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BagFree — Expansion Network</title>
 <meta name="description" content="Explore BagFree's expansion network — active cities, launching soon destinations, and concierge availability across the United States.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://vkctidpaghpdlmleezvq.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; frame-src 'self';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://vkctidpaghpdlmleezvq.supabase.co https://hxxthwgshzicllpwrviv.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; frame-src 'self';">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -418,9 +418,9 @@
       return;
     }
     btn.disabled = true; btn.textContent = 'Submitting…';
-    var SUPABASE_URL = 'https://vkctidpaghpdlmleezvq.supabase.co';
-    var SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZrY3RpZHBhZ2hwZGxtbGVlenZxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUzMjI5MjgsImV4cCI6MjA5MDg5ODkyOH0.wKtG6XD6CwLy3rJDZc4S10-NqNr3fcCXHYOWJt_C628';
-    fetch(SUPABASE_URL+'/rest/v1/concierge_requests', {
+    var SUPABASE_URL = 'https://hxxthwgshzicllpwrviv.supabase.co';
+    var SUPABASE_KEY = 'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr';
+    fetch(SUPABASE_URL+'/rest/v1/hotel_concierge_requests', {
       method:'POST',
       headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Prefer':'return=minimal'},
       body: JSON.stringify(data)

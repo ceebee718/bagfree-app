@@ -78,8 +78,9 @@ exports.handler = async function(event) {
     };
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.BAGFREE_SUPABASE_URL || '';
+  const supabaseUrl = process.env.APP_SUPABASE_URL || process.env.BAGFREE_SUPABASE_URL || process.env.SUPABASE_URL || '';
   const supabaseServiceKey =
+    process.env.APP_SUPABASE_SERVICE_ROLE_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.BAGFREE_SUPABASE_SERVICE_ROLE_KEY ||
     '';

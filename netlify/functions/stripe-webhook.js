@@ -124,8 +124,9 @@ exports.handler = async (event) => {
 
 async function processPaidBagFreeSession(session) {
   const supabaseUrl =
-    process.env.SUPABASE_URL || process.env.BAGFREE_SUPABASE_URL;
+    process.env.APP_SUPABASE_URL || process.env.BAGFREE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey =
+    process.env.APP_SUPABASE_SERVICE_ROLE_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.BAGFREE_SUPABASE_SERVICE_ROLE_KEY;
 
@@ -141,7 +142,7 @@ async function processPaidBagFreeSession(session) {
   });
 
   const { data: order, error: orderLookupError } = await admin
-    .from('orders')
+    .from('web_orders')
     .select('id,user_id')
     .eq('stripe_session_id', session.id)
     .maybeSingle();
@@ -156,7 +157,7 @@ async function processPaidBagFreeSession(session) {
   if (order?.id) {
     const paidDollars = Number(session.amount_total || 0) / 100;
     const { error: confirmError } = await admin
-      .from('orders')
+      .from('web_orders')
       .update({
         status: 'confirmed',
         subtotal: paidDollars,
@@ -202,16 +203,16 @@ async function processPaidBagFreeSession(session) {
     };
   }
 
-  let earnRate = 5;
+  let earnRate = 2; // same rule the app uses (Admin console > BAG Rewards > points per $1 on orders)
   const { data: rule, error: ruleError } = await admin
-    .from('bag_rules')
+    .from('points_rules')
     .select('value')
-    .eq('key', 'earn_rate_per_dollar')
+    .eq('key', 'order_points_per_dollar')
     .maybeSingle();
 
   if (ruleError) {
     console.warn(
-      'Could not load BAG earn rate; using default 5:',
+      'Could not load BAG earn rate; using default 2:',
       ruleError
     );
   } else if (rule?.value != null) {
