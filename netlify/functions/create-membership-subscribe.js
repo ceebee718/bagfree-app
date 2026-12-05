@@ -58,6 +58,8 @@ exports.handler = async (event) => {
     return reply(200, { url: session.url });
   } catch (e) {
     console.error('create-membership-subscribe failed', e);
-    return reply(502, { error: 'Could not start sign-up right now.' });
+    // A short, non-sensitive reason (Stripe's error code/type) makes setup problems diagnosable.
+    const why = String((e && (e.code || e.type || e.name)) || '').replace(/[^A-Za-z0-9_ .-]/g, '').slice(0, 60);
+    return reply(502, { error: 'Could not start sign-up right now.' + (why ? ` (${why})` : '') });
   }
 };
