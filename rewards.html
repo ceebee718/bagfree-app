@@ -52,7 +52,7 @@ function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in (attr
 function money(c){return '$'+((c||0)/100).toFixed(2);}
 function day(t){try{return new Date(t).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'});}catch(e){return '';}}
 function clear(){while($app.firstChild)$app.removeChild($app.firstChild);}
-var REASONS={ride:'Ride',order:'Order',valet:'Valet delivery',second_journey:'Second Journey',referral:'Referral bonus',referral_bonus:'Referral bonus',share:'Shared BagFree',adjustment:'Adjustment',redeem:'Store reward',shop_redeem:'Store reward'};
+var REASONS={ride:'Ride',order:'Order',valet:'Valet delivery',second_journey:'Second Journey',referral:'Referral bonus',referral_bonus:'Referral bonus',share:'Shared BagFree',adjustment:'Adjustment',redeem:'Store reward',shop_redeem:'Store reward',purchase:'Purchase',drive:'Trip',promotion:'Bonus',refund_reversal:'Order refunded',token_claim:'Rewards exchange',token_claim_refund:'Rewards exchange refund'};
 function reasonLabel(r){return REASONS[r]||String(r||'Points').replace(/_/g,' ').replace(/^./,function(c){return c.toUpperCase();});}
 
 async function api(fn,body){
@@ -138,6 +138,12 @@ function render(info,hist,inv){
   }
   store.appendChild(msg);
   $app.appendChild(store);
+  // Wallet link: shown only while the server switch (which needs legal/accounting/management approval) is on.
+  var wl=el('div');$app.appendChild(wl);
+  sb.rpc('rewards_flags_public').then(function(r){
+    var on=(r.data||[]).some(function(f){return f.key==='token_link_enabled'&&f.value===true;});
+    if(on)wl.appendChild(el('div',{class:'card'},[el('div',{class:'between'},[el('b',null,'Link your wallet'),el('a',{href:'/rewards-claim.html'},'Open')]),el('p',{class:'muted',style:'margin-top:.5rem'},'Exchange points for tokens using your own wallet address.')]));
+  }).catch(function(){});
   if((info.history||[]).length){$app.appendChild(el('h2',null,'Your store codes'));var cc=el('div',{class:'card'});cc.appendChild(codes);$app.appendChild(cc);}
 
   // Invite
