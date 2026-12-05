@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token send test</title><meta name="robots" content="noindex,nofollow">
+<style>
+body{font-family:system-ui,sans-serif;background:#0d1a32;color:#eee;max-width:640px;margin:2rem auto;padding:0 1rem}
+h1{font-weight:400;color:#c9a96e}input{width:100%;padding:.7rem;margin:.3rem 0 .8rem;background:#16264a;border:1px solid #c9a96e55;color:#fff}
+button{padding:.7rem 1rem;background:#c9a96e;border:0;font-weight:600;cursor:pointer;margin:.3rem .3rem .3rem 0}pre{background:#0008;padding:.8rem;white-space:pre-wrap;word-break:break-all}
+.warn{border:1px solid #e8a0a0;padding:.7rem;color:#e8a0a0}
+</style></head><body>
+<h1>Token send test (devnet)</h1>
+<p class="warn">Admin only. Runs on Solana devnet with a test token. No member points are touched and nothing here sends real tokens.</p>
+<div id="v"></div><pre id="out"></pre>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(function(){
+var sb=window.supabase.createClient('https://hxxthwgshzicllpwrviv.supabase.co','sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr');
+var v=document.getElementById('v'),out=document.getElementById('out');
+function $(i){return document.getElementById(i)}
+async function call(b){var s=await sb.auth.getSession();if(!s.data.session)throw new Error('Sign in first');
+ var r=await fetch('/.netlify/functions/token-claim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+s.data.session.access_token},body:JSON.stringify(b)});
+ var j={};try{j=await r.json()}catch(e){} if(!r.ok)throw new Error(j.error||'Request failed');return j}
+function show(p){out.textContent='Working...';p.then(function(j){out.textContent=JSON.stringify(j,null,2)}).catch(function(e){out.textContent='Error: '+e.message})}
+async function render(){
+ var s=await sb.auth.getSession();
+ if(!s.data.session){v.innerHTML='<label>Email</label><input id="em" type="email"><button id="send">Email me a sign-in link</button><div id="cb" style="display:none"><label>Code</label><input id="cd"><button id="vf">Continue</button></div>';
+  $('send').onclick=async function(){var r=await sb.auth.signInWithOtp({email:$('em').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.href}});out.textContent=r.error?r.error.message:'Check your email.';$('cb').style.display='block'};
+  $('vf').onclick=async function(){var r=await sb.auth.verifyOtp({email:$('em').value.trim(),token:$('cd').value.trim(),type:'email'});if(r.error)out.textContent=r.error.message;else render()};return}
+ v.innerHTML='<button id="st">Check status</button><button id="su">1. Create devnet test token</button><hr><label>Recipient wallet address (devnet)</label><input id="w"><label>Amount of test tokens</label><input id="a" value="10"><button id="sd">2. Send test tokens</button>';
+ $('st').onclick=function(){show(call({action:'status'}))};
+ $('su').onclick=function(){show(call({action:'devnet_setup'}))};
+ $('sd').onclick=function(){show(call({action:'test_send',wallet:$('w').value.trim(),amount:Number($('a').value)}))};
+}
+sb.auth.onAuthStateChange(function(e){if(e==='SIGNED_IN')render()});render();
+})();
+</script></body></html>
