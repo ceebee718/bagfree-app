@@ -15,7 +15,7 @@
 // SETUP IN STRIPE DASHBOARD:
 //   1. Developers → Webhooks → "Add endpoint"
 //   2. URL: https://bagfree.app/.netlify/functions/stripe-webhook
-//   3. Subscribe to event: checkout.session.completed
+//   3. Subscribe to events: checkout.session.completed, charge.refunded, charge.dispute.created
 //   4. After creating, reveal the "Signing secret" (whsec_...) and add it
 //      as STRIPE_WEBHOOK_SECRET in Netlify env vars.
 
@@ -53,6 +53,15 @@ exports.handler = async (event) => {
   } catch (err) {
     console.error('Webhook signature verification failed:', err.message);
     return { statusCode: 400, body: `Webhook Error: ${err.message}` };
+  }
+
+  // A refund or dispute takes back the points that payment earned (held points are simply cancelled).
+  if (stripeEvent.type === 'charge.refunded' || stripeEvent.type === 'charge.dispute.created') {
+    const obj = stripeEvent.data.object;
+    let pi = obj.payment_intent, ratio = 1;
+    if (stripeEvent.type === 'charge.refunded') ratio = obj.amount > 0 ? (obj.amount_refunded || 0) / obj.amount : 0;
+    const n = await require('./lib/points').reversePointsForPayment(pi, ratio, stripeEvent.type);
+    return { statusCode: 200, body: JSON.stringify({ received: true, pointsReversed: n }) };
   }
 
   // Only handle the events we care about

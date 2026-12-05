@@ -75,4 +75,36 @@ async function awardUsageCredits(userId, cents, ref, key, k) {
   } catch (e) { console.error('awardUsageCredits failed', e); }
 }
 
-module.exports = { awardRidePoints, awardSpendPoints };
+// A payment was refunded or disputed: take back the points it earned. ratio = share refunded (1 = all).
+// Finds the awards through whatever record holds the payment (app order, food order, ride, checkout session).
+// Rider/customer points only; driver pay for a completed trip is not reversed. Never throws; repeating is harmless.
+async function reversePointsForPayment(paymentIntent, ratio, why) {
+  try {
+    if (!paymentIntent || !(ratio > 0)) return 0;
+    const { url } = env();
+    const pi = encodeURIComponent(paymentIntent);
+    const q = async (path) => { const r = await fetch(`${url}/rest/v1/${path}`, { headers: serviceHeaders() }); return r.ok ? r.json() : []; };
+    const refs = [];
+    for (const o of await q(`orders?stripe_payment_intent=eq.${pi}&select=order_number`)) refs.push(`order:${o.order_number}`);
+    for (const o of await q(`food_orders?stripe_payment_intent=eq.${pi}&select=order_number`)) refs.push(`food:${o.order_number}`);
+    for (const o of await q(`rides?stripe_session_id=eq.${pi}&select=ride_number`)) refs.push(`ride:${o.ride_number}`);
+    // Hosted checkout purchases are recorded against the session id.
+    const key = process.env.APP_STRIPE_SECRET_KEY;
+    if (key) {
+      try {
+        const Stripe = require('stripe');
+        const stripe = new Stripe(key, { apiVersion: '2024-06-20' });
+        const sessions = await stripe.checkout.sessions.list({ payment_intent: paymentIntent, limit: 5 });
+        for (const s of sessions.data) refs.push(`stripe_session:${s.id}`);
+        for (const s of sessions.data) for (const o of await q(`rides?stripe_session_id=eq.${encodeURIComponent(s.id)}&select=ride_number`)) refs.push(`ride:${o.ride_number}`);
+      } catch (e) { console.error('session lookup failed', e.message); }
+    }
+    if (!refs.length) return 0;
+    const r = await fetch(`${url}/rest/v1/rpc/reverse_points`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ p_refs: [...new Set(refs)], p_ratio: Math.min(1, ratio), p_reasons: ['ride', 'purchase'], p_why: why || 'refund' }) });
+    if (!r.ok) { console.error('reverse_points failed', r.status, await r.text()); return 0; }
+    return Number(await r.json()) || 0;
+  } catch (e) { console.error('reversePointsForPayment failed', e); return 0; }
+}
+
+module.exports = { awardRidePoints, awardSpendPoints, reversePointsForPayment };

@@ -79,6 +79,9 @@
 [functions."ride-dispatch"]
   schedule = "* * * * *"
 
+[functions."points-release"]
+  schedule = "0 * * * *"
+
 [functions."gift-draw"]
   schedule = "0 14 * * *"
 
