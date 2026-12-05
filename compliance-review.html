@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BagFree rewards review</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--noir:#0d1a32;--gold:#c9a96e;--white:#fdfcf8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:var(--noir);color:rgba(253,252,248,.85);min-height:100vh;padding:1.5rem;display:flex;justify-content:center}
+.wrap{width:100%;max-width:820px}
+h1{font-family:'Cormorant Garamond',serif;font-weight:300;font-size:2.1rem;color:var(--white);margin-bottom:.4rem}
+h1 em{color:var(--gold)}
+h2{font-size:.8rem;letter-spacing:2px;text-transform:uppercase;color:var(--gold);margin:2rem 0 .7rem}
+h3{font-size:.95rem;color:var(--white);margin:.9rem 0 .3rem}
+p,li{font-size:.9rem;line-height:1.6;color:rgba(253,252,248,.7)}
+p{margin-bottom:.8rem}ul,ol{margin:0 0 .8rem 1.3rem}
+.box{border:1px solid rgba(201,169,110,.25);padding:1rem 1.1rem;margin-bottom:.8rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.8rem}
+.tag{display:inline-block;font-size:.68rem;letter-spacing:1px;text-transform:uppercase;padding:.15rem .5rem;border:1px solid rgba(201,169,110,.4);color:var(--gold)}
+.tag.ok{color:#9fd3a8;border-color:#9fd3a8}.tag.no{color:#e8a0a0;border-color:#e8a0a0}
+label{display:block;font-size:.75rem;color:rgba(253,252,248,.6);margin:.7rem 0 .25rem}
+input,textarea,select{width:100%;padding:.7rem;background:rgba(255,255,255,.05);border:1px solid rgba(201,169,110,.3);color:var(--white);font:400 .9rem 'DM Sans',sans-serif}
+select option{color:#000}
+.btn{padding:.7rem 1.1rem;background:var(--gold);color:#0a1226;border:0;font:600 .72rem 'DM Sans',sans-serif;letter-spacing:2px;text-transform:uppercase;cursor:pointer;margin:.6rem .4rem 0 0}
+.btn.ghost{background:none;color:var(--gold);border:1px solid rgba(201,169,110,.45)}
+.btn.red{background:#c97b7b}
+.btn:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse;font-size:.8rem}
+td,th{text-align:left;padding:.4rem .5rem;border-bottom:1px solid rgba(201,169,110,.15);vertical-align:top}
+th{color:var(--gold);font-weight:600}
+code{font-size:.78rem;color:var(--white);word-break:break-all}
+.msg{font-size:.85rem;margin-top:.8rem;color:#e8a0a0}.ok{color:#9fd3a8}
+.hide{display:none}
+small{font-size:.72rem;color:rgba(253,252,248,.45)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Rewards <em>review</em></h1>
+  <div id="view"><p>Loading…</p></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(function () {
+  var sb = window.supabase.createClient('https://hxxthwgshzicllpwrviv.supabase.co', 'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr');
+  var view = document.getElementById('view');
+  var D = null;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function $(id) { return document.getElementById(id); }
+  function msg(t, ok) { var m = $('msg'); if (m) { m.textContent = t || ''; m.className = 'msg' + (ok ? ' ok' : ''); } }
+  function when(d) { try { return new Date(d).toLocaleString(); } catch (e) { return ''; } }
+
+  async function call(body) {
+    var s = await sb.auth.getSession();
+    if (!s.data.session) throw new Error('signin');
+    var r = await fetch('/.netlify/functions/compliance-review', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.data.session.access_token }, body: JSON.stringify(body) });
+    var j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { var e = new Error(j.error || 'Request failed'); e.status = r.status; throw e; }
+    return j;
+  }
+
+  function signIn(note) {
+    view.innerHTML = '<p>' + (note || 'Sign in with the email address that was given review access. We will email you a one-time link and code.') + '</p>' +
+      '<label for="em">Email</label><input id="em" type="email" autocomplete="email">' +
+      '<button class="btn" id="send" type="button">Email me a sign-in link</button>' +
+      '<div id="codebox" class="hide"><label for="code">Or enter the code from the email</label><input id="code" inputmode="numeric" maxlength="8" autocomplete="one-time-code"><button class="btn ghost" id="verify" type="button">Continue</button></div><div id="msg" class="msg"></div>';
+    $('send').onclick = async function () {
+      var email = $('em').value.trim(); if (!email) return msg('Enter your email.');
+      this.disabled = true;
+      var r = await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + '/compliance-review.html' } });
+      this.disabled = false;
+      if (r.error) return msg(r.error.message || 'Could not send the email.');
+      $('codebox').className = ''; msg('Check your email for a link or code.', true);
+    };
+    $('verify').onclick = async function () {
+      var r = await sb.auth.verifyOtp({ email: $('em').value.trim(), token: $('code').value.trim(), type: 'email' });
+      if (r.error) return msg('That code did not work. Try again.');
+      load();
+    };
+  }
+
+  var PROCESS = '<h2>How the program works</h2>' +
+    '<div class="box"><h3>1. Earning</h3><p>Members earn BagFree points on completed rides and food orders (a set number of points per dollar). Points are recorded in a ledger with a unique reference for every entry, so none can be counted twice.</p>' +
+    '<h3>2. Spending</h3><p>Members can use points for ride/order credit (minimum balance and a cap per order apply) or for physical items in the rewards store. Staff ship store orders; cancelling an order returns the points and stock.</p>' +
+    '<h3>3. Nature of points</h3><p>Points are promotional. They have no cash value, cannot be sold or transferred between members, and the app says so where points are shown.</p>' +
+    '<h3>4. Token link (proposed, switched off)</h3><p>The proposal is to let members connect a wallet and exchange points for the company token. <b>None of this is active.</b> The switch is locked in the database: it cannot be turned on until Legal, Accounting and Management have each recorded an approval below. Every approval stores a snapshot of the settings it covered, and every change is logged.</p>' +
+    '<h3>5. What reviewers are asked to decide</h3><ul><li>Legal: whether the token link, as described, is permissible, and what disclosures, eligibility limits and identity checks are required.</li><li>Accounting: how points are recorded as a liability, how token distributions are valued and reported, and tax reporting.</li><li>Management: that the business wants to proceed on the conditions given.</li></ul>' +
+    '<p>Use <b>Comment</b> to attach conditions without approving. A <b>Reject</b> requires a note. A later decision for the same gate replaces the earlier one.</p></div>';
+
+  function render() {
+    var gmap = {}; (D.gates || []).forEach(function (g) { gmap[g.gate] = g; });
+    var html = '<p>Signed in as <b>' + esc(D.email) + '</b> (' + esc(D.role) + '). <a href="#" id="out" style="color:#c9a96e">Sign out</a></p>' + PROCESS;
+
+    html += '<h2>What is built today</h2><div class="box"><table><tr><th>Item</th><th>Status</th></tr>' +
+      D.build_status.map(function (b) { return '<tr><td>' + esc(b.item) + '</td><td>' + esc(b.state) + '</td></tr>'; }).join('') + '</table></div>';
+
+    html += '<h2>Live settings</h2><div class="box"><p>Totals only; no customer details are shown here. Members holding points: <b>' + esc(D.totals.members_with_points) + '</b>. Points outstanding: <b>' + esc(D.totals.outstanding_points) + '</b>.</p>' +
+      '<table><tr><th>Setting</th><th>Value</th></tr>' +
+      [].concat(D.config.points_rules, D.config.referral_settings, D.config.rewards_flags).map(function (r) {
+        var k = r.key || r.name || ''; var v = r.value !== undefined ? r.value : JSON.stringify(r);
+        return '<tr><td>' + esc(k) + '</td><td><code>' + esc(v) + '</code></td></tr>'; }).join('') + '</table></div>';
+
+    html += '<h2>Approvals</h2><div class="grid">';
+    ['legal', 'accounting', 'management'].forEach(function (g) {
+      var s = gmap[g] || {}; var st = s.decision;
+      html += '<div class="box"><h3 style="text-transform:capitalize">' + g + '</h3>' +
+        (st === 'approved' ? '<span class="tag ok">Approved</span>' : st === 'rejected' ? '<span class="tag no">Rejected</span>' : '<span class="tag">Waiting</span>') +
+        (st ? '<p style="margin-top:.5rem"><small>' + esc(s.reviewer_email) + '<br>' + esc(when(s.created_at)) + '</small></p>' : '') + '</div>';
+    });
+    html += '</div>';
+
+    var mine = (D.can_decide || [])[0];
+    html += '<div class="box"><h3>Record your decision' + (mine ? ' for ' + esc(mine) : '') + '</h3>' +
+      '<label for="note">Note or conditions' + '</label><textarea id="note" rows="4"></textarea>' +
+      '<button class="btn" data-d="approved">Approve</button><button class="btn red" data-d="rejected">Reject</button><button class="btn ghost" data-d="comment">Comment only</button><div id="msg" class="msg"></div></div>';
+
+    html += '<h2>History</h2><div class="box"><table><tr><th>When</th><th>Gate</th><th>Decision</th><th>By</th><th>Note</th></tr>' +
+      (D.approvals.length ? D.approvals.map(function (a) { return '<tr><td>' + esc(when(a.created_at)) + '</td><td>' + esc(a.gate) + '</td><td>' + esc(a.decision) + '</td><td>' + esc(a.reviewer_email) + '</td><td>' + esc(a.note) + '</td></tr>'; }).join('') : '<tr><td colspan="5">No decisions yet.</td></tr>') + '</table></div>';
+
+    html += '<h2>Audit log</h2><div class="box"><table><tr><th>When</th><th>Who</th><th>What</th></tr>' +
+      (D.audit.length ? D.audit.map(function (a) { return '<tr><td>' + esc(when(a.at)) + '</td><td>' + esc(a.actor) + '</td><td>' + esc(a.action) + ' <code>' + esc(JSON.stringify(a.detail)) + '</code></td></tr>'; }).join('') : '<tr><td colspan="3">Nothing logged yet.</td></tr>') + '</table></div>';
+
+    if (D.role === 'admin') {
+      html += '<h2>Admin</h2><div class="box"><h3>Reviewers</h3><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>' +
+        (D.reviewers || []).map(function (r) { return '<tr><td>' + esc(r.email) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.role) + '</td><td><a href="#" data-rm="' + esc(r.email) + '" style="color:#e8a0a0">Remove</a></td></tr>'; }).join('') + '</table>' +
+        '<label for="re">Add a reviewer: email</label><input id="re" type="email"><label for="rn">Name</label><input id="rn"><label for="rr">Role</label><select id="rr"><option value="legal">Legal</option><option value="accounting">Accounting</option></select>' +
+        '<button class="btn" id="addrev">Add reviewer</button><div id="msg2" class="msg"></div></div>';
+      var tl = (D.config.rewards_flags || []).filter(function (f) { return f.key === 'token_link_enabled'; })[0];
+      html += '<div class="box"><h3>Token link switch</h3><p>Currently <b>' + (tl && tl.value ? 'ON' : 'OFF') + '</b>. The database refuses to turn it on until all three approvals above are in place.</p>' +
+        '<button class="btn ghost" id="flag">' + (tl && tl.value ? 'Turn off' : 'Try to turn on') + '</button><div id="msg3" class="msg"></div></div>';
+    }
+    view.innerHTML = html;
+
+    $('out').onclick = async function (e) { e.preventDefault(); await sb.auth.signOut(); signIn(); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-d]'), function (b) {
+      b.onclick = async function () {
+        var gate = (D.can_decide || [])[0]; if (!gate) return msg('Your account cannot record a decision.');
+        var d = b.getAttribute('data-d');
+        if (d === 'approved' && !confirm('Record approval for ' + gate + '? This is saved with your name and the current settings.')) return;
+        try { await call({ action: 'decide', gate: gate, decision: d, note: $('note').value }); load(); } catch (e) { msg(e.message); }
+      };
+    });
+    if (D.role === 'admin') {
+      $('addrev').onclick = async function () {
+        try { await call({ action: 'add_reviewer', email: $('re').value, name: $('rn').value, role: $('rr').value }); load(); } catch (e) { $('msg2').textContent = e.message; $('msg2').className = 'msg'; }
+      };
+      Array.prototype.forEach.call(document.querySelectorAll('[data-rm]'), function (a) {
+        a.onclick = async function (e) { e.preventDefault(); if (!confirm('Remove ' + a.getAttribute('data-rm') + '?')) return; try { await call({ action: 'remove_reviewer', email: a.getAttribute('data-rm') }); load(); } catch (er) { alert(er.message); } };
+      });
+      $('flag').onclick = async function () {
+        var tl2 = (D.config.rewards_flags || []).filter(function (f) { return f.key === 'token_link_enabled'; })[0];
+        try { await call({ action: 'set_flag', key: 'token_link_enabled', value: !(tl2 && tl2.value) }); load(); } catch (e) { $('msg3').textContent = e.message; $('msg3').className = 'msg'; }
+      };
+    }
+  }
+
+  async function load() {
+    var s = await sb.auth.getSession();
+    if (!s.data.session) return signIn();
+    try { D = await call({ action: 'overview' }); render(); }
+    catch (e) {
+      if (e.status === 403) { view.innerHTML = '<p>This account (' + esc(s.data.session.user.email) + ') does not have review access. Ask BagFree to add your email, then sign in again.</p><button class="btn ghost" id="out2">Sign out</button>'; $('out2').onclick = async function () { await sb.auth.signOut(); signIn(); }; }
+      else if (e.message === 'signin') signIn();
+      else view.innerHTML = '<p>' + esc(e.message) + '</p>';
+    }
+  }
+  sb.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_IN') load(); });
+  load();
+})();
+</script>
+</body>
+</html>
