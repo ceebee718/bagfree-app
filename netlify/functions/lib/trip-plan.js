@@ -18,7 +18,11 @@ const FOOD_RELEASE_MS = 45 * 60 * 1000;
 const MIN_AHEAD_MS = 2 * 3600 * 1000;
 const MAX_AHEAD_MS = 90 * 24 * 3600 * 1000;
 const lateRideFee = () => Math.max(0, Number(process.env.APP_PLAN_LATE_RIDE_FEE_CENTS) || 1000);
-const conciergeFee = () => Math.max(100, Number(process.env.APP_CONCIERGE_FEE_CENTS) || 1500);
+const CONCIERGE_TIERS = ['standard', 'premium', 'plus'];
+// Standard $15 (a restaurant reservation), Premium $49 (any request, priority, options, follow-up), Premium Plus $99 (adds a phone call).
+const conciergeFee = (tier = 'standard') => tier === 'plus' ? Math.max(100, Number(process.env.APP_CONCIERGE_PLUS_FEE_CENTS) || 9900)
+  : tier === 'premium' ? Math.max(100, Number(process.env.APP_CONCIERGE_PREMIUM_FEE_CENTS) || 4900)
+  : Math.max(100, Number(process.env.APP_CONCIERGE_FEE_CENTS) || 1500);
 const CONCIERGE_MIN_AHEAD_MS = 6 * 3600 * 1000;
 const JSON_H = { 'Content-Type': 'application/json' };
 const TZ = 'America/New_York';
@@ -252,4 +256,4 @@ async function cancel(item) {
   return { ok: true, fee_cents: fee, refunded_cents: refunded };
 }
 
-module.exports = { conciergeFee, parseConciergeWhen, refundFee, charge, FREE_CANCEL_MIN, parseWhen, releaseAt, cardFor, release, cancel, when, get, patchRows, stripeClient, lateRideFee };
+module.exports = { CONCIERGE_TIERS, conciergeFee, parseConciergeWhen, refundFee, charge, FREE_CANCEL_MIN, parseWhen, releaseAt, cardFor, release, cancel, when, get, patchRows, stripeClient, lateRideFee };

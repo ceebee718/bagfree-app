@@ -33,7 +33,7 @@ exports.handler = async (event) => {
     if (action === 'list') {
       const filter = tripId ? `&trip_id=eq.${encodeURIComponent(tripId)}` : '';
       const items = await plan.get(`trip_plan_items?user_id=eq.${user.id}${filter}&status=neq.cancelled&select=${PUBLIC}&order=scheduled_for.asc&limit=200`);
-      return reply(200, { items, free_cancel_minutes: plan.FREE_CANCEL_MIN, late_ride_fee_cents: plan.lateRideFee(), concierge_fee_cents: plan.conciergeFee() });
+      return reply(200, { items, free_cancel_minutes: plan.FREE_CANCEL_MIN, late_ride_fee_cents: plan.lateRideFee(), concierge_fee_cents: plan.conciergeFee(), concierge_premium_fee_cents: plan.conciergeFee('premium'), concierge_plus_fee_cents: plan.conciergeFee('plus') });
     }
 
     if (action === 'cancel') {
@@ -46,8 +46,12 @@ exports.handler = async (event) => {
     }
 
     if (action === 'add_concierge') {
-      const service = String(body.service || 'restaurant');
+      const tier = plan.CONCIERGE_TIERS.includes(body.tier) ? body.tier : 'standard';
+      const service = tier === 'standard' ? 'restaurant' : String(body.service || 'restaurant');
       if (!SERVICES[service]) return reply(400, { error: 'Pick a service.' });
+      // Premium Plus includes a phone call: we need a number to ring.
+      const phone = tier === 'plus' ? String(body.phone || '').replace(/[^0-9+]/g, '') : '';
+      if (tier === 'plus' && !/^\+?[0-9]{7,15}$/.test(phone)) return reply(400, { error: 'Enter the phone number your concierge should call.' });
       const w = plan.parseConciergeWhen(body.scheduled_for);
       if (w.error) return reply(400, { error: w.error });
       const what = clean(body.what, 120);
@@ -55,7 +59,7 @@ exports.handler = async (event) => {
       const party = Math.round(Number(body.party_size) || 1);
       if (!(party >= 1 && party <= 20)) return reply(400, { error: 'Party size is 1 to 20.' });
       const notes = clean(body.notes, 500);
-      const fee = plan.conciergeFee();
+      const fee = plan.conciergeFee(tier);
       if (body.preview === true) return reply(200, { quote_cents: fee, title: SERVICES[service] });
 
       const open = await plan.get(`trip_plan_items?user_id=eq.${user.id}&kind=eq.concierge&status=eq.requested&select=id&limit=11`);
@@ -63,7 +67,8 @@ exports.handler = async (event) => {
       const stripe = plan.stripeClient();
       if (!stripe) return reply(500, { error: 'Payments are not configured on the server' });
       // Create the item first (so a retry cannot double-charge), then charge the planning fee.
-      const payload = { service, what, party_size: party, notes };
+      const payload = { tier, service, what, party_size: party, notes, ...(phone ? { call_phone: phone } : {}) };
+      const TIER_NAME = { standard: 'Concierge', premium: 'Premium concierge', plus: 'Premium Plus concierge' }[tier];
       const title = `${SERVICES[service]}: ${what}`.slice(0, 120);
       const ins = await fetch(`${url}/rest/v1/trip_plan_items`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
         body: JSON.stringify({ user_id: user.id, trip_id: tripId, kind: 'concierge', title, scheduled_for: w.date.toISOString(), release_at: new Date().toISOString(), payload, quote_cents: fee, status: 'failed', fail_reason: 'unpaid' }) });
@@ -71,7 +76,7 @@ exports.handler = async (event) => {
       const item = (await ins.json())[0];
       let pi;
       try {
-        pi = await plan.charge(stripe, user, fee, `Valet by Nuor concierge planning fee: ${title}`, { type: 'concierge_fee', user_id: user.id, plan_item_id: item.id }, `concierge-fee-${item.id}`, 'BAGFREE CONCIERGE');
+        pi = await plan.charge(stripe, user, fee, `Valet by Nuor ${TIER_NAME.toLowerCase()} fee: ${title}`, { type: 'concierge_fee', user_id: user.id, plan_item_id: item.id }, `concierge-fee-${item.id}`, 'BAGFREE CONCIERGE');
         if (pi.status !== 'succeeded') throw Object.assign(new Error('payment ' + pi.status), { code: 'card_failed' });
       } catch (e) {
         await plan.patchRows('trip_plan_items', `id=eq.${item.id}`, { status: 'cancelled' });
@@ -80,10 +85,17 @@ exports.handler = async (event) => {
       }
       // Open a support chat so the concierge and the traveler can talk about it.
       const when = plan.when(w.date.toISOString());
-      const first = `Inclusive+ concierge request: ${SERVICES[service]}\n${what}\nFor ${party} · ${when}${notes ? '\nNotes: ' + notes : ''}`;
+      const perks = tier === 'standard' ? '' : '\n' + [
+        `*** ${TIER_NAME.toUpperCase()} (paid ${(fee / 100).toFixed(0)} USD) ***`,
+        'Priority: reply within 1 hour.',
+        'Come back with 2-3 vetted options, not just one.',
+        'Check in the day before and handle any changes.',
+        ...(tier === 'plus' ? [`PHONE CALL INCLUDED: call the guest on ${phone} to talk it through.`] : []),
+      ].join('\n');
+      const first = `${tier === 'standard' ? 'Inclusive+ concierge request' : TIER_NAME + ' request'}: ${SERVICES[service]}\n${what}\nFor ${party} · ${when}${notes ? '\nNotes: ' + notes : ''}${perks}`;
       const prof = (await plan.get(`profiles?id=eq.${user.id}&select=name&limit=1`))[0];
       const tr = await fetch(`${url}/rest/v1/support_tickets`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=representation' }),
-        body: JSON.stringify({ user_id: user.id, user_name: (prof && prof.name) || null, user_email: user.email || null, category: 'other', ref: 'INC-' + item.id.slice(0, 6).toUpperCase(), subject: `Inclusive+ ${title}`.slice(0, 80) }) });
+        body: JSON.stringify({ user_id: user.id, user_name: (prof && prof.name) || null, user_email: user.email || null, category: 'other', ref: 'INC-' + item.id.slice(0, 6).toUpperCase(), subject: `${tier === 'standard' ? 'Inclusive+' : tier === 'plus' ? 'PREMIUM PLUS' : 'PREMIUM'} ${title}`.slice(0, 80) }) });
       const ticket = tr.ok ? (await tr.json())[0] : null;
       if (ticket) {
         await fetch(`${url}/rest/v1/support_messages`, { method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ ticket_id: ticket.id, sender: 'user', body: first }) });
