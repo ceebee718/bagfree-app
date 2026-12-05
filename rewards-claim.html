@@ -52,9 +52,15 @@ async function load(){
  $('go').onclick=async function(){
   var pts=Math.floor(Number($('p').value)),w=$('w').value.trim();
   if(!w||!(pts>=d.min_points))return msg('Enter your wallet address and at least '+d.min_points+' points.');
-  if(!confirm('Exchange '+pts+' points and send tokens to '+w+'? This cannot be undone.'))return;
   this.disabled=true;
-  try{var r=await call({action:'claim',wallet:w,points:pts});msg('Sent! Transaction: '+r.signature,true);setTimeout(load,2500)}catch(e){this.disabled=false;msg(e.message)}
+  try{await call({action:'request_confirm',wallet:w,points:pts})}catch(e){this.disabled=false;return msg(e.message)}
+  v.innerHTML='<p>We emailed a 6-digit code. It confirms exchanging <b>'+esc(pts)+' points</b> for tokens sent to:</p><p><code style="word-break:break-all">'+esc(w)+'</code></p><label for="cd">Confirmation code</label><input id="cd" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="btn" id="ok">Confirm and send</button><button class="btn" id="bk" style="background:none;color:#c9a96e;border:1px solid #c9a96e55">Back</button><div id="msg" class="msg"></div><small>Check the address carefully. This cannot be undone once sent.</small>';
+  $('bk').onclick=load;
+  $('ok').onclick=async function(){
+   var code=$('cd').value.trim();if(!/^\d{6}$/.test(code))return msg('Enter the 6-digit code.');
+   this.disabled=true;
+   try{var r=await call({action:'claim',wallet:w,points:pts,code:code});v.innerHTML='<p class="ok">Sent! Transaction:</p><p><code style="word-break:break-all">'+esc(r.signature)+'</code></p>'}catch(e){this.disabled=false;msg(e.message)}
+  };
  };
 }
 sb.auth.onAuthStateChange(function(e){if(e==='SIGNED_IN')load()});load();

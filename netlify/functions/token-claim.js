@@ -5,7 +5,7 @@
 //   {action:'status'}                         -> network, treasury address, mint, SOL balance, token balance
 //   {action:'devnet_setup'}                   -> airdrops devnet SOL, creates a TEST token and mints 1,000,000 to the treasury. Returns the mint to set as APP_TOKEN_MINT
 //   {action:'test_send', wallet, amount}      -> sends `amount` whole tokens to `wallet`
-// Member action (real points -> tokens; refuses unless the database flag token_link_enabled is on, which needs legal + accounting + management approval):
+// Member actions (real points -> tokens; each claim needs an emailed code for that wallet and amount: request_confirm, then claim with `code`; refuses unless the database flag token_link_enabled is on, which needs legal + accounting + management approval):
 //   {action:'claim', wallet, points}
 //
 // Settings (Netlify env vars; the secret key must be set by you in Netlify and never pasted anywhere else):
@@ -20,7 +20,9 @@ const web3 = require('@solana/web3.js');
 const spl = require('@solana/spl-token');
 const bs58 = require('bs58');
 
+const crypto = require('crypto');
 const J = { 'Content-Type': 'application/json' };
+const codeHash = (uid, code) => crypto.createHash('sha256').update(`${uid}:${String(code).trim()}`).digest('hex');
 
 function network() { return process.env.APP_SOLANA_NETWORK === 'mainnet-beta' ? 'mainnet-beta' : 'devnet'; }
 function connection() { return new web3.Connection(process.env.APP_SOLANA_RPC_URL || web3.clusterApiUrl(network()), 'confirmed'); }
@@ -78,6 +80,30 @@ exports.handler = async (event) => {
     return reply(200, { available: true, balance: Number((prof[0] || {}).rewards_points) || 0, points_per_token: ppt, min_points: 500, daily_cap: Number(process.env.APP_TOKEN_DAILY_CAP_POINTS) || 5000, recent });
   }
 
+  // ---- Member: email a 6-digit confirmation code for this exact wallet and amount ----
+  if (body.action === 'request_confirm') {
+    const flag = await get('rewards_flags?key=eq.token_link_enabled&select=value');
+    if (!(flag[0] && flag[0].value === true) || network() !== 'mainnet-beta') return reply(403, { error: 'Token claims are not available.' });
+    const wallet = String(body.wallet || '').trim();
+    const points = Math.floor(Number(body.points));
+    if (!validAddress(wallet)) return reply(400, { error: 'That wallet address is not valid.' });
+    if (!(points >= 500)) return reply(400, { error: 'Minimum is 500 points.' });
+    if (!user.email || !process.env.RESEND_API_KEY) return reply(503, { error: 'Confirmation email is not set up.' });
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const ok = await rpc('request_claim_confirmation', { p_user: user.id, p_hash: codeHash(user.id, code), p_wallet: wallet, p_points: points }).then((r) => (r.ok ? r.json() : false));
+    if (!ok) return reply(429, { error: 'Please wait a minute before asking for another code.' });
+    const html = `<div style="font-family:Arial,sans-serif;max-width:480px"><h2 style="margin:0 0 12px">Confirm your exchange</h2>
+      <p>Your confirmation code is:</p><p style="font-size:30px;letter-spacing:6px;font-weight:bold;margin:8px 0">${code}</p>
+      <p>It exchanges <b>${points} points</b> for tokens sent to wallet:<br><code style="word-break:break-all">${wallet}</code></p>
+      <p style="color:#777;font-size:13px">The code works once and expires in 10 minutes. If you did not ask for this, do not share the code. Your points have not been touched.</p></div>`;
+    try {
+      const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: process.env.CONCIERGE_FROM_EMAIL || 'concierge@bagfree.app', to: [user.email], subject: 'Your BagFree confirmation code', html }) });
+      if (!r.ok) return reply(502, { error: 'Could not send the email.' });
+    } catch { return reply(502, { error: 'Could not send the email.' }); }
+    return reply(200, { ok: true });
+  }
+
   // ---- Member claim (real) ----
   if (body.action === 'claim') {
     const flag = await get('rewards_flags?key=eq.token_link_enabled&select=value');
@@ -90,6 +116,8 @@ exports.handler = async (event) => {
     const points = Math.floor(Number(body.points));
     if (!validAddress(wallet)) return reply(400, { error: 'That wallet address is not valid.' });
     if (!(points >= 500)) return reply(400, { error: 'Minimum is 500 points.' });
+    const good = await rpc('consume_claim_confirmation', { p_user: user.id, p_hash: codeHash(user.id, body.code || ''), p_wallet: wallet, p_points: points }).then((r) => (r.ok ? r.json() : false));
+    if (!good) return reply(403, { error: 'That code is wrong or expired. Request a new one.' });
     try {
       const conn = connection();
       const mintKey = new web3.PublicKey(process.env.APP_TOKEN_MINT);
