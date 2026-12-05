@@ -92,7 +92,7 @@ a{color:var(--gold);text-decoration:none}
       <div style="text-align:right;margin-bottom:1rem"><a href="#" onclick="showPanel('reset');return false" style="font-size:0.72rem;color:rgba(var(--text-rgb),0.4)">Forgot password?</a></div>
       <button class="auth-btn" id="loginBtn" onclick="handleLogin()">Sign In</button>
       <div class="auth-divider">or</div>
-      <button class="auth-magic" onclick="handleMagicLink()">✦ Send me a magic link</button>
+      <button class="auth-magic" onclick="handleMagicLink()">✦ Email me a sign-in code</button>
     </div>
 
     <!-- SIGNUP PANEL -->
@@ -127,15 +127,33 @@ a{color:var(--gold);text-decoration:none}
       <button class="auth-btn" id="signupBtn" onclick="handleSignup()">Create Account</button>
     </div>
 
+    <!-- ENTER-THE-CODE PANEL (sign-up confirmation, sign-in code, password reset) -->
+    <div class="auth-panel" id="panelCode">
+      <div class="auth-title" style="font-size:1.4rem;margin-bottom:0.5rem">Enter your code</div>
+      <div class="auth-sub" id="codeSub">We emailed you a code.</div>
+      <div class="auth-field">
+        <label class="auth-label">Code from your email</label>
+        <input class="auth-input" id="codeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="12345678" style="letter-spacing:4px;font-size:1.2rem;text-align:center">
+      </div>
+      <div class="auth-field" id="newPassField" style="display:none">
+        <label class="auth-label">New password</label>
+        <input class="auth-input" id="newPass" type="password" placeholder="Min 8 characters">
+      </div>
+      <button class="auth-btn" id="codeBtn" onclick="handleVerifyCode()">Verify and continue</button>
+      <div style="text-align:center;margin-top:1rem;font-size:0.72rem">
+        <a href="#" onclick="handleResendCode();return false">Send a new code</a> &nbsp;·&nbsp; <a href="#" onclick="showPanel('login');return false">← Back</a>
+      </div>
+    </div>
+
     <!-- PASSWORD RESET PANEL -->
     <div class="auth-panel" id="panelReset">
       <div class="auth-title" style="font-size:1.4rem;margin-bottom:0.5rem">Reset password</div>
-      <div class="auth-sub">Enter your email and we'll send a reset link.</div>
+      <div class="auth-sub">Enter your email and we'll send you a code to set a new password.</div>
       <div class="auth-field">
         <label class="auth-label">Email</label>
         <input class="auth-input" id="resetEmail" type="email" placeholder="you@example.com">
       </div>
-      <button class="auth-btn" onclick="handleReset()">Send Reset Link</button>
+      <button class="auth-btn" onclick="handleReset()">Send Code</button>
       <div style="text-align:center;margin-top:1rem"><a href="#" onclick="showPanel('login');return false" style="font-size:0.72rem">← Back to sign in</a></div>
     </div>
   </div>
@@ -253,34 +271,31 @@ async function handleSignup() {
 
   // Check if email confirmation is required
   if (data.user && !data.session) {
-    showMsg('Account created! Check your email to confirm, then sign in.', 'success');
     btn.disabled = false; btn.textContent = 'Create Account';
+    showCode(email, 'signup');
   } else {
     showMsg('Account created! Redirecting...', 'success');
     setTimeout(function() { window.location.href = '/dashboard.html'; }, 800);
   }
 }
 
-// ── MAGIC LINK ──
+// ── EMAIL CODE (sign in without a password) ──
 async function handleMagicLink() {
   var email = document.getElementById('loginEmail').value.trim();
-  if (!email) { showMsg('Enter your email first, then click magic link.', 'error'); return; }
+  if (!email) { showMsg('Enter your email first, then ask for a code.', 'error'); return; }
   clearMsg();
 
-  var { error } = await supabase.auth.signInWithOtp({
-    email: email,
-    options: { emailRedirectTo: window.location.origin + '/dashboard.html' }
-  });
+  var { error } = await supabase.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false } });
 
   if (error) {
-    showMsg(error.message || 'Could not send magic link.', 'error');
+    var m = error.message || '';
+    showMsg(/signups not allowed|not found/i.test(m) ? 'We could not find an account with that email. Create one first.' : (m || 'Could not send the code.'), 'error');
     return;
   }
-
-  showMsg('Magic link sent! Check your inbox for a login link.', 'success');
+  showCode(email, 'email');
 }
 
-// ── PASSWORD RESET ──
+// ── PASSWORD RESET (by code) ──
 async function handleReset() {
   var email = document.getElementById('resetEmail').value.trim();
   if (!email) { showMsg('Please enter your email.', 'error'); return; }
@@ -291,11 +306,66 @@ async function handleReset() {
   });
 
   if (error) {
-    showMsg(error.message || 'Could not send reset link.', 'error');
+    showMsg(error.message || 'Could not send the code.', 'error');
     return;
   }
+  showCode(email, 'recovery');
+}
 
-  showMsg('Reset link sent! Check your inbox.', 'success');
+// ── ENTER THE CODE ──
+var pending = { email: '', type: 'email' };
+
+function showCode(email, type) {
+  pending = { email: email, type: type };
+  showPanel('code');
+  var sub = document.getElementById('codeSub');
+  sub.textContent = 'We emailed a code to ' + email + '. Type it here to ' +
+    (type === 'recovery' ? 'set a new password.' : type === 'signup' ? 'finish creating your account.' : 'sign in.');
+  document.getElementById('newPassField').style.display = type === 'recovery' ? '' : 'none';
+  document.getElementById('codeInput').value = '';
+  document.getElementById('codeInput').focus();
+}
+
+async function handleVerifyCode() {
+  var token = String(document.getElementById('codeInput').value || '').replace(/\D/g, '');
+  if (token.length < 6) { showMsg('Enter the code from your email.', 'error'); return; }
+  var newPass = document.getElementById('newPass').value;
+  if (pending.type === 'recovery' && newPass.length < 8) { showMsg('Choose a new password of at least 8 characters.', 'error'); return; }
+
+  var btn = document.getElementById('codeBtn');
+  btn.disabled = true; btn.textContent = 'Checking...';
+  clearMsg();
+
+  var { error } = await supabase.auth.verifyOtp({ email: pending.email, token: token, type: pending.type });
+  if (error && pending.type === 'signup') {
+    // some projects issue the same kind of code for sign-up and sign-in; try the other kind before giving up
+    var retry = await supabase.auth.verifyOtp({ email: pending.email, token: token, type: 'email' });
+    error = retry.error;
+  }
+  if (error) {
+    showMsg(/expired|invalid/i.test(error.message || '') ? 'That code is wrong or has expired. Check it or tap "Send a new code".' : (error.message || 'Could not verify the code.'), 'error');
+    btn.disabled = false; btn.textContent = 'Verify and continue';
+    return;
+  }
+  if (pending.type === 'recovery') {
+    var up = await supabase.auth.updateUser({ password: newPass });
+    if (up.error) {
+      showMsg(up.error.message || 'Could not save the new password.', 'error');
+      btn.disabled = false; btn.textContent = 'Verify and continue';
+      return;
+    }
+  }
+  showMsg("You're in! Redirecting...", 'success');
+  setTimeout(function() { window.location.href = '/dashboard.html'; }, 600);
+}
+
+async function handleResendCode() {
+  clearMsg();
+  var r;
+  if (pending.type === 'signup') r = await supabase.auth.resend({ type: 'signup', email: pending.email });
+  else if (pending.type === 'recovery') r = await supabase.auth.resetPasswordForEmail(pending.email, { redirectTo: window.location.origin + '/account.html' });
+  else r = await supabase.auth.signInWithOtp({ email: pending.email, options: { shouldCreateUser: false } });
+  showMsg(r && r.error ? (r.error.message || 'Could not send a new code.') : 'A new code is on its way.', r && r.error ? 'error' : 'success');
 }
 
 // Enter key support
@@ -303,6 +373,7 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'Enter') {
     if (document.getElementById('panelLogin').classList.contains('active')) handleLogin();
     if (document.getElementById('panelSignup').classList.contains('active')) handleSignup();
+    if (document.getElementById('panelCode').classList.contains('active')) handleVerifyCode();
   }
 });
 </script>
