@@ -63,7 +63,7 @@ const BAGFREE_CATALOG = Object.freeze({
   },
   'sj-2day': {
     title: '2-Day Explorer Bundle',
-    unitAmount: 500,
+    unitAmount: 700,
     image: null,
   },
   'sj-3day': {
