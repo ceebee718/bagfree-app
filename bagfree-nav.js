@@ -21,13 +21,13 @@
     { label: 'Essentials',      href: '/legacy.html#essentials',      icon: 'bottle' },
     { label: 'Experiences',     href: '/experiences.html',            icon: 'compass'},
     { label: 'Membership',      href: '/membership.html',             icon: 'crown'  },
-    { label: 'Rewards',         href: '/legacy.html#rewards',         icon: 'star'   },
+    { label: 'Rewards',         href: '/rewards.html',                 icon: 'star'   },
     { label: 'Second Journey™', href: '/second-journey.html',         icon: 'sj', sage: true },
     { label: 'Partner',         href: '/partners.html',               icon: 'gift'   }
   ];
-  var REWARDS_HREF = '/legacy.html#rewards';  // "View rewards" link at the bottom
+  var REWARDS_HREF = '/rewards.html';  // "View rewards" link at the bottom
   var DEFAULT_CITY = 'Savannah';
-  var DEFAULT_POINTS = '2,450';
+  var DEFAULT_POINTS = '—';
 
   /* ── Icons ─────────────────────────────────────────────────────────────── */
   var ICON = {
@@ -99,6 +99,21 @@
   +   '.bfgnav-sidebar.bfgnav-open{transform:translateX(0)}'
   +   '.bfgnav-scrim.bfgnav-open{opacity:1;visibility:visible}'
   +   '.bfgnav-burger{display:flex}}'
+  + '.bfgnav-auth{background:none;border:1px solid rgba(201,169,110,.45);color:#c9a96e;border-radius:10px;padding:.65rem 1rem;'
+  +   'font:600 .8rem "Manrope",sans-serif;letter-spacing:1px;cursor:pointer}'
+  + '.bfgnav-auth:hover{background:rgba(201,169,110,.1)}'
+  + '.bfgnav-modal{position:fixed;inset:0;z-index:300;background:rgba(5,10,24,.72);display:none;align-items:center;justify-content:center;padding:1rem;'
+  +   'font-family:"Manrope",-apple-system,BlinkMacSystemFont,sans-serif}'
+  + '.bfgnav-modal.bfgnav-open{display:flex}'
+  + '.bfgnav-card{background:#0d1a32;border:1px solid rgba(201,169,110,.3);border-radius:16px;padding:1.6rem;width:100%;max-width:380px;color:#fdfcf8;box-sizing:border-box}'
+  + '.bfgnav-card h3{font:500 1.5rem "Cormorant Garamond",Georgia,serif;color:#c9a96e;margin:0 0 .4rem}'
+  + '.bfgnav-card p{font-size:.85rem;color:rgba(253,252,248,.65);margin:0 0 1rem;line-height:1.5}'
+  + '.bfgnav-card input{width:100%;box-sizing:border-box;background:#0a1226;border:1px solid rgba(201,169,110,.25);border-radius:10px;color:#fdfcf8;padding:.8rem;font:400 1rem "Manrope",sans-serif;margin-bottom:.8rem}'
+  + '.bfgnav-card .bfgnav-go{width:100%;background:#c9a96e;color:#0a1226;border:0;border-radius:10px;padding:.8rem;font:700 .85rem "Manrope",sans-serif;letter-spacing:1px;cursor:pointer}'
+  + '.bfgnav-card .bfgnav-go:disabled{opacity:.5}'
+  + '.bfgnav-card .bfgnav-msg{font-size:.8rem;margin-top:.7rem;min-height:1em}'
+  + '.bfgnav-card .bfgnav-err{color:#e07a7a}.bfgnav-card .bfgnav-ok{color:#6fcf97}'
+  + '.bfgnav-card a{color:#c9a96e;font-size:.78rem}'
   + '@media(prefers-reduced-motion:reduce){.bfgnav-sidebar,.bfgnav-scrim{transition:none}}'
   /* Most existing pages ship their own top bar (class "nav", with its own
      ".nav-logo"). Rather than delete it — it often still holds a page-local
@@ -146,8 +161,9 @@
     +   '<span class="bfgnav-rw-label">' + svg('crown') + 'BAG Rewards</span>'
     +   '<span class="bfgnav-rw-points" id="bfgnav-points">' + DEFAULT_POINTS + '</span>'
     +   '<span class="bfgnav-rw-sub">Points Available</span>'
-    +   '<a class="bfgnav-rw-link" href="' + REWARDS_HREF + '">View Rewards ' + svg('chev') + '</a>'
-    + '</div>';
+    +   '<a class="bfgnav-rw-link" id="bfgnav-rw-link" href="' + REWARDS_HREF + '">View Rewards ' + svg('chev') + '</a>'
+    + '</div>'
+    + '<button type="button" class="bfgnav-auth" id="bfgnav-auth">Sign in</button>';
 
   /* ── Inject ────────────────────────────────────────────────────────────── */
   var style = document.createElement('style');
@@ -180,25 +196,117 @@
   aside.addEventListener('click', function (e) { if (e.target.closest('a')) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 
-  /* ── Optional personalization (only if supabase-js is already loaded) ───── */
-  if (window.supabase && typeof window.supabase.createClient === 'function') {
-    try {
-      var sb = window.__bfClient || window.supabase.createClient(
-        'https://hxxthwgshzicllpwrviv.supabase.co',
-        'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr'
-      );
-      window.__bfClient = sb;
-      sb.auth.getSession().then(function (r) {
-        var s = r && r.data && r.data.session;
-        if (!s) return;
-        sb.from('profiles').select('preferred_city,bag_balance').eq('id', s.user.id).single()
-          .then(function (p) {
-            if (!p || !p.data) return;
-            var d = p.data, c = document.getElementById('bfgnav-city'), pts = document.getElementById('bfgnav-points');
-            if (c && d.preferred_city) c.textContent = String(d.preferred_city).split(',')[0];
-            if (pts && typeof d.bag_balance === 'number') pts.textContent = Math.round(d.bag_balance * 100).toLocaleString();
-          });
-      });
-    } catch (e) { /* stay on defaults */ }
+  /* ── Sign-in (popup on the page the visitor is already on) ─────────────── */
+  var SB_URL = 'https://hxxthwgshzicllpwrviv.supabase.co';
+  var SB_KEY = 'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr';   // public key, same as the app
+  var sbPromise = null;
+  function getSb() {
+    if (sbPromise) return sbPromise;
+    sbPromise = new Promise(function (resolve) {
+      function make() {
+        try { window.__bfClient = window.__bfClient || window.supabase.createClient(SB_URL, SB_KEY); resolve(window.__bfClient); }
+        catch (e) { resolve(null); }
+      }
+      if (window.supabase && typeof window.supabase.createClient === 'function') return make();
+      var sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
+      sc.onload = make; sc.onerror = function () { resolve(null); };
+      document.head.appendChild(sc);
+    });
+    return sbPromise;
   }
+
+  var modal = document.createElement('div');
+  modal.className = 'bfgnav-modal';
+  modal.innerHTML = ''
+    + '<div class="bfgnav-card" role="dialog" aria-modal="true" aria-labelledby="bfgnav-mt">'
+    +   '<h3 id="bfgnav-mt">Sign in</h3>'
+    +   '<p id="bfgnav-mp">Enter your email and we will send you a code. No password needed.</p>'
+    +   '<input id="bfgnav-email" type="email" autocomplete="email" placeholder="you@example.com">'
+    +   '<input id="bfgnav-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from your email" style="display:none;letter-spacing:3px;text-align:center">'
+    +   '<button type="button" class="bfgnav-go" id="bfgnav-go">Email me a code</button>'
+    +   '<div class="bfgnav-msg" id="bfgnav-msg"></div>'
+    +   '<div style="margin-top:.8rem;display:flex;justify-content:space-between;gap:1rem">'
+    +     '<a href="/account-login.html">New here? Create an account</a><a href="#" id="bfgnav-x">Close</a></div>'
+    + '</div>';
+  document.body.appendChild(modal);
+
+  var step = 'email', mEmail = '';
+  function $(id) { return document.getElementById(id); }
+  function say(text, ok) { var m = $('bfgnav-msg'); m.textContent = text || ''; m.className = 'bfgnav-msg ' + (text ? (ok ? 'bfgnav-ok' : 'bfgnav-err') : ''); }
+  function openModal() {
+    step = 'email'; say('');
+    $('bfgnav-code').style.display = 'none'; $('bfgnav-email').style.display = ''; $('bfgnav-email').value = mEmail || '';
+    $('bfgnav-go').textContent = 'Email me a code'; $('bfgnav-go').disabled = false;
+    $('bfgnav-mp').textContent = 'Enter your email and we will send you a code. No password needed.';
+    modal.classList.add('bfgnav-open'); close();
+    setTimeout(function () { $('bfgnav-email').focus(); }, 50);
+  }
+  function closeModal() { modal.classList.remove('bfgnav-open'); }
+  $('bfgnav-x').addEventListener('click', function (e) { e.preventDefault(); closeModal(); });
+  modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (!modal.classList.contains('bfgnav-open')) return;
+    if (e.key === 'Escape') closeModal();
+    if (e.key === 'Enter') $('bfgnav-go').click();
+  });
+
+  $('bfgnav-go').addEventListener('click', async function () {
+    var btn = $('bfgnav-go'); var sb = await getSb();
+    if (!sb) { say('Could not reach sign-in. Check your connection and try again.'); return; }
+    btn.disabled = true; say('');
+    try {
+      if (step === 'email') {
+        mEmail = $('bfgnav-email').value.trim();
+        if (!mEmail) { say('Enter your email first.'); btn.disabled = false; return; }
+        var r = await sb.auth.signInWithOtp({ email: mEmail, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+        if (r.error) throw r.error;
+        step = 'code';
+        $('bfgnav-email').style.display = 'none'; $('bfgnav-code').style.display = ''; $('bfgnav-code').value = '';
+        $('bfgnav-mp').textContent = 'We emailed a code to ' + mEmail + '. Type it here.';
+        btn.textContent = 'Sign in'; btn.disabled = false; $('bfgnav-code').focus();
+      } else {
+        var token = String($('bfgnav-code').value || '').replace(/\D/g, '');
+        if (token.length < 6) { say('Enter the code from your email.'); btn.disabled = false; return; }
+        var v = await sb.auth.verifyOtp({ email: mEmail, token: token, type: 'email' });
+        if (v.error) throw v.error;
+        say('Signed in!', true);
+        setTimeout(function () { location.reload(); }, 400);
+      }
+    } catch (e) {
+      var m = (e && e.message) || '';
+      say(/signups not allowed|not found/i.test(m) ? 'No account with that email yet. Tap "Create an account" below.'
+        : /expired|invalid/i.test(m) ? 'That code is wrong or expired. Close this and request a new one.' : (m || 'Something went wrong.'));
+      btn.disabled = false;
+    }
+  });
+
+  /* ── Personalization + sign-in / sign-out button ───────────────────────── */
+  var authBtn = $('bfgnav-auth'), rwLink = $('bfgnav-rw-link');
+  function signedOutUI() {
+    var pts = $('bfgnav-points'); if (pts) pts.textContent = 'Sign in';
+    var sub = aside.querySelector('.bfgnav-rw-sub'); if (sub) sub.textContent = 'to see your points';
+    authBtn.textContent = 'Sign in';
+    authBtn.onclick = openModal;
+    if (rwLink) rwLink.addEventListener('click', function (e) { e.preventDefault(); openModal(); });
+  }
+  signedOutUI();   // default until we know better
+  getSb().then(function (sb) {
+    if (!sb) return;
+    sb.auth.getSession().then(function (r) {
+      var s = r && r.data && r.data.session;
+      if (!s) return;
+      var sub = aside.querySelector('.bfgnav-rw-sub'); if (sub) sub.textContent = 'Points Available';
+      var pts0 = $('bfgnav-points'); if (pts0) pts0.textContent = '…';
+      var fresh = rwLink.cloneNode(true); rwLink.parentNode.replaceChild(fresh, rwLink);   // drop the sign-in click handler
+      authBtn.textContent = 'Sign out';
+      authBtn.onclick = function () { sb.auth.signOut().then(function () { location.reload(); }); };
+      sb.from('profiles').select('preferred_city,bag_balance').eq('id', s.user.id).single()
+        .then(function (p) {
+          var d = (p && p.data) || {}, c = $('bfgnav-city'), pts = $('bfgnav-points');
+          if (c && d.preferred_city) c.textContent = String(d.preferred_city).split(',')[0];
+          if (pts) pts.textContent = typeof d.bag_balance === 'number' ? Math.round(d.bag_balance * 100).toLocaleString() : '0';
+        });
+    });
+  });
 })();

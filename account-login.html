@@ -246,6 +246,7 @@ async function handleSignup() {
     email: email,
     password: pass,
     options: {
+      emailRedirectTo: window.location.origin + '/dashboard.html',
       data: {
         first_name: first,
         last_name: last,
@@ -285,7 +286,7 @@ async function handleMagicLink() {
   if (!email) { showMsg('Enter your email first, then ask for a code.', 'error'); return; }
   clearMsg();
 
-  var { error } = await supabase.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false } });
+  var { error } = await supabase.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + '/dashboard.html' } });
 
   if (error) {
     var m = error.message || '';
@@ -364,7 +365,7 @@ async function handleResendCode() {
   var r;
   if (pending.type === 'signup') r = await supabase.auth.resend({ type: 'signup', email: pending.email });
   else if (pending.type === 'recovery') r = await supabase.auth.resetPasswordForEmail(pending.email, { redirectTo: window.location.origin + '/account.html' });
-  else r = await supabase.auth.signInWithOtp({ email: pending.email, options: { shouldCreateUser: false } });
+  else r = await supabase.auth.signInWithOtp({ email: pending.email, options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + '/dashboard.html' } });
   showMsg(r && r.error ? (r.error.message || 'Could not send a new code.') : 'A new code is on its way.', r && r.error ? 'error' : 'success');
 }
 
