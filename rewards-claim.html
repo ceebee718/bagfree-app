@@ -28,7 +28,18 @@ function signIn(){
  $('send').onclick=async function(){var r=await sb.auth.signInWithOtp({email:$('em').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/rewards-claim.html'}});if(r.error)return msg('We could not find an account with that email.');$('cb').className='';msg('Check your email for a link or code.',true)};
  $('vf').onclick=async function(){var r=await sb.auth.verifyOtp({email:$('em').value.trim(),token:$('cd').value.trim(),type:'email'});if(r.error)return msg('That code did not work.');load()};
 }
+async function handoff(){
+ var m=/[#&]h=([^&]+)/.exec(location.hash||'');
+ if(!m)return;
+ history.replaceState(null,'',location.pathname);
+ try{
+  var r=await fetch('/.netlify/functions/session-handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'redeem',code:decodeURIComponent(m[1])})});
+  var j=await r.json();if(!r.ok||!j.token_hash)return;
+  await sb.auth.verifyOtp({token_hash:j.token_hash,type:'magiclink'});
+ }catch(e){}
+}
 async function load(){
+ await handoff();
  var s=await sb.auth.getSession();if(!s.data.session)return signIn();
  var d;try{d=await call({action:'member_status'})}catch(e){if(e.message==='signin')return signIn();v.innerHTML='<p>'+esc(e.message)+'</p>';return}
  if(!d.available){v.innerHTML='<p>This feature is not available right now. Your points are safe and can still be used in the BagFree app.</p>';return}
