@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join BagFree</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--noir:#0d1a32;--gold:#c9a96e;--white:#fdfcf8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:var(--noir);color:rgba(253,252,248,.85);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.5rem}
+.card{width:100%;max-width:420px;border:1px solid rgba(201,169,110,.25);padding:2.2rem 1.8rem;text-align:center}
+h1{font-family:'Cormorant Garamond',serif;font-weight:300;font-size:2rem;color:var(--white);margin-bottom:.5rem}
+h1 em{color:var(--gold)}
+p{font-size:.9rem;line-height:1.6;color:rgba(253,252,248,.6);margin-bottom:1.2rem}
+.code{font-family:'DM Sans',sans-serif;font-weight:600;font-size:1.9rem;letter-spacing:5px;color:var(--gold);border:1px dashed rgba(201,169,110,.5);padding:.8rem;margin:.4rem 0 1rem}
+.btn{display:block;width:100%;padding:.9rem;background:var(--gold);color:#0a1226;border:0;font:600 .8rem 'DM Sans',sans-serif;letter-spacing:2px;text-transform:uppercase;text-decoration:none;cursor:pointer;margin-bottom:.7rem}
+.btn.ghost{background:none;color:var(--gold);border:1px solid rgba(201,169,110,.45)}
+small{display:block;font-size:.72rem;color:rgba(253,252,248,.4);margin-top:.6rem}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>You're invited to <em>BagFree</em></h1>
+  <p>Luggage-free travel, rides and valet. Use this code when you join so your friend gets credit:</p>
+  <div class="code" id="code">—</div>
+  <button class="btn" id="copy" type="button">Copy code</button>
+  <a class="btn ghost" href="/account-login.html">Create your account</a>
+  <small>Joining in the BagFree app instead? Open Account → Referrals and enter the code there.</small>
+</div>
+<script>
+(function () {
+  var raw = new URLSearchParams(location.search).get('ref') || '';
+  var code = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 16);
+  var el = document.getElementById('code');
+  if (!code) { el.textContent = 'No code'; document.getElementById('copy').style.display = 'none'; return; }
+  el.textContent = code;
+  try { localStorage.setItem('bf_ref', code); } catch (e) {}
+  document.getElementById('copy').addEventListener('click', function () {
+    var b = this;
+    (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(
+      function () { b.textContent = 'Copied'; }, function () { b.textContent = 'Press and hold the code to copy'; });
+  });
+})();
+</script>
+</body>
+</html>

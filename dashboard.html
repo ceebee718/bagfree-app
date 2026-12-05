@@ -909,6 +909,8 @@ function App(){
         setLoading(false);return; // preview with mock data
       }
       const u=s.session.user;
+      // A friend's invite code saved by /join: apply it once, quietly.
+      try{const rc=localStorage.getItem('bf_ref');if(rc){await sb.rpc('claim_referral_code',{p_code:rc});localStorage.removeItem('bf_ref');}}catch(e){try{localStorage.removeItem('bf_ref');}catch(_){}}
       sbUserRef.current=u;
       const next={};
       const {data:p}=await sb.from('profiles').select('*').eq('id',u.id).single();
