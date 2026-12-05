@@ -1,6 +1,6 @@
 // A partner restaurant's own tools. Header: Authorization: Bearer <app sign-in token>
 // POST { action: 'me' }                         -> { restaurant|null, categories, items }
-// POST { action: 'apply', name, address, lat, lng, phone?, cuisine?, category?, tagline? } -> { restaurant }  (starts as 'pending' until BagFree approves)
+// POST { action: 'apply', name, address, lat, lng, phone, contact_email, contact_name, cuisine?, category?, tagline? } -> { restaurant }  (starts as 'pending' until BagFree approves)
 // POST { action: 'update', is_open?, prep_minutes?, tagline?, phone?, image_url? }          -> { restaurant }
 // POST { action: 'category_save', id?, name, sort_order? } | { action: 'category_delete', id }
 // POST { action: 'item_save', id?, category_id?, name, description?, price_cents, available?, image_url?, sort_order? } | { action: 'item_delete', id }
@@ -31,7 +31,7 @@ exports.handler = async (event) => {
   };
 
   const mine = (await get(`restaurants?owner_user_id=eq.${user.id}&select=*&limit=1`))[0] || null;
-  const safe = (r) => r && ({ id: r.id, name: r.name, tagline: r.tagline, cuisine: r.cuisine, category: r.category, phone: r.phone, address: r.address,
+  const safe = (r) => r && ({ id: r.id, name: r.name, tagline: r.tagline, cuisine: r.cuisine, category: r.category, phone: r.phone, contact_email: r.contact_email, contact_name: r.contact_name, address: r.address,
     lat: r.lat, lng: r.lng, image_url: r.image_url, status: r.status, is_open: r.is_open, prep_minutes: r.prep_minutes, admin_note: r.admin_note });
 
   try {
@@ -41,8 +41,13 @@ exports.handler = async (event) => {
       const lat = Number(body.lat), lng = Number(body.lng);
       if (name.length < 2 || address.length < 5 || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
         return reply(400, { error: 'Enter your restaurant name and pick its address from the suggestions.' });
+      const contactName = clean(body.contact_name, 80), contactEmail = clean(body.contact_email, 120).toLowerCase();
+      const phone = clean(body.phone, 30);
+      if (contactName.length < 2) return reply(400, { error: 'Enter the name of the authorized contact person.' });
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail)) return reply(400, { error: 'Enter a valid email address.' });
+      if (phone.replace(/\D/g, '').length < 10) return reply(400, { error: 'Enter a valid phone number.' });
       const category = CATEGORIES.includes(body.category) ? body.category : 'other';
-      const [row] = await write('POST', 'restaurants', { owner_user_id: user.id, name, address, lat, lng, phone: clean(body.phone, 30) || null,
+      const [row] = await write('POST', 'restaurants', { owner_user_id: user.id, name, address, lat, lng, phone, contact_email: contactEmail, contact_name: contactName,
         cuisine: clean(body.cuisine, 60), category, tagline: clean(body.tagline, 120) });
       const admins = await get('app_admins?select=user_id');
       await Promise.all(admins.map((a) => sendPush(a.user_id, { title: 'New restaurant application', body: name, data: { type: 'restaurant_application' } })));

@@ -102,7 +102,7 @@ exports.handler = async (event) => {
     return reply(200, { ok: true });
   }
 
-  const r = await fetch(`${url}/rest/v1/restaurants?select=id,name,address,phone,cuisine,category,status,is_open,created_at,admin_note&order=created_at.desc&limit=100`, { headers: serviceHeaders() });
+  const r = await fetch(`${url}/rest/v1/restaurants?select=id,name,address,phone,contact_email,contact_name,cuisine,category,status,is_open,created_at,admin_note&order=created_at.desc&limit=100`, { headers: serviceHeaders() });
   const rows = r.ok ? await r.json() : [];
   rows.sort((x, y) => (x.status === 'pending' ? 0 : 1) - (y.status === 'pending' ? 0 : 1));
   return reply(200, { is_admin: true, restaurants: rows });

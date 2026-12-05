@@ -15,7 +15,12 @@ async function emailNewOrder({ order, ownerUserId, restaurantName, acceptMinutes
   const key = process.env.RESEND_API_KEY;
   if (!key || !ownerUserId) return false;
   try {
-    const to = await ownerEmail(ownerUserId);
+    let to = null;
+    try {
+      const cr = await fetch(`${env().url}/rest/v1/restaurants?owner_user_id=eq.${encodeURIComponent(ownerUserId)}&select=contact_email&limit=1`, { headers: serviceHeaders() });
+      to = cr.ok ? ((await cr.json())[0] || {}).contact_email || null : null;
+    } catch { /* fall back to the sign-in email */ }
+    if (!to) to = await ownerEmail(ownerUserId);
     if (!to) return false;
     const { url } = env();
     const ir = await fetch(`${url}/rest/v1/food_order_items?order_id=eq.${order.id}&select=name,qty,price_cents`, { headers: serviceHeaders() });
