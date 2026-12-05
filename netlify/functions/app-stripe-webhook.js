@@ -122,6 +122,7 @@ exports.handler = async (event) => {
           const { sendPush } = require('./lib/push');
           const owner = await food.ownerOf(order.restaurant_id);
           if (owner) await sendPush(owner.owner_user_id, { title: 'New order!', body: `${order.order_number} · $${(order.subtotal_cents / 100).toFixed(2)} in food. Accept it within ${Math.round(st.accept_window_seconds / 60)} minutes.`, data: { type: 'restaurant_order' } });
+          if (owner) await require('./lib/restaurant-email').emailNewOrder({ order, ownerUserId: owner.owner_user_id, restaurantName: owner.name, acceptMinutes: Math.round(st.accept_window_seconds / 60) });
           await sendPush(order.user_id, { title: 'Order sent', body: `Waiting for ${owner ? owner.name : 'the restaurant'} to accept.`, data: { type: 'food_order', order_number: order.order_number } });
         }
       } catch (e) { console.error('app-stripe-webhook could not place food order', e); return { statusCode: 500, body: 'Could not place order' }; }
