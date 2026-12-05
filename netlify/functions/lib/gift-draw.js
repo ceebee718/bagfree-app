@@ -15,12 +15,15 @@ async function rpc(name, body) {
 async function emailWinner(w) {
   const key = process.env.RESEND_API_KEY;
   if (!key || !w.email) return false;
+  const link = `${(process.env.APP_SITE_URL || 'https://bagfree.app').replace(/\/$/, '')}/gift.html`;
   const hi = w.first_name ? `Hi ${esc(w.first_name)},` : 'Hi,';
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#222">
     <h2 style="margin:0 0 10px">You've been selected for a free BagFree gift</h2>
     <p>${hi}</p>
     <p>Each month we randomly choose a few BagFree users to receive a free gift, and this month that is you.</p>
-    <p><b>To accept:</b> open the BagFree app, go to <b>Account &rarr; Gifts</b>, pick your gift and tell us where to send it. We will ship it to you in a BagFree bag.</p>
+    <p><b>To accept:</b> tap the button below, sign in, pick your gift and tell us where to send it. We will ship it to you in a BagFree bag.</p>
+    <p style="margin:20px 0"><a href="${link}" style="background:#c9a96e;color:#0a1226;padding:12px 22px;text-decoration:none;font-weight:bold;border-radius:4px">Claim my gift</a></p>
+    <p style="font-size:13px;color:#555">Prefer the app? Open <b>Account &rarr; Gifts</b> in the BagFree app. Or copy this link: ${link}</p>
     <p style="color:#777;font-size:13px">Please accept within 30 days or the gift goes to someone else.</p></div>`;
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },

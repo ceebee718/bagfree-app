@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claim your BagFree gift</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--noir:#0d1a32;--gold:#c9a96e;--white:#fdfcf8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:var(--noir);color:rgba(253,252,248,.85);min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:1.5rem}
+.card{width:100%;max-width:480px;border:1px solid rgba(201,169,110,.25);padding:2rem 1.6rem;margin-top:2vh}
+h1{font-family:'Cormorant Garamond',serif;font-weight:300;font-size:2rem;color:var(--white);margin-bottom:.5rem}
+h1 em{color:var(--gold)}
+h2{font-size:.8rem;letter-spacing:2px;text-transform:uppercase;color:var(--gold);margin:1.2rem 0 .6rem}
+p{font-size:.9rem;line-height:1.6;color:rgba(253,252,248,.65);margin-bottom:1rem}
+label{display:block;font-size:.75rem;color:rgba(253,252,248,.6);margin:.7rem 0 .25rem}
+input{width:100%;padding:.75rem;background:rgba(255,255,255,.05);border:1px solid rgba(201,169,110,.3);color:var(--white);font:400 .95rem 'DM Sans',sans-serif}
+.row{display:flex;gap:.6rem}.row>div{flex:1}
+.btn{display:block;width:100%;padding:.9rem;background:var(--gold);color:#0a1226;border:0;font:600 .8rem 'DM Sans',sans-serif;letter-spacing:2px;text-transform:uppercase;cursor:pointer;margin-top:1rem}
+.btn.ghost{background:none;color:var(--gold);border:1px solid rgba(201,169,110,.45)}
+.btn:disabled{opacity:.5;cursor:default}
+.opt{display:block;border:1px solid rgba(201,169,110,.25);padding:.7rem .8rem;margin-bottom:.5rem;cursor:pointer}
+.opt input{width:auto;margin-right:.6rem}
+.opt b{color:var(--white);font-weight:600}.opt span{display:block;font-size:.78rem;color:rgba(253,252,248,.55);margin-left:1.6rem}
+.msg{font-size:.85rem;margin-top:.8rem;color:#e8a0a0}.ok{color:#9fd3a8}
+.hide{display:none}
+small{display:block;font-size:.72rem;color:rgba(253,252,248,.4);margin-top:1rem}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Claim your <em>gift</em></h1>
+  <div id="view"><p>Loading…</p></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(function () {
+  var sb = window.supabase.createClient('https://hxxthwgshzicllpwrviv.supabase.co', 'sb_publishable_OgrvN2aE-lvZySm6s7jJxg_0sCHKxdr');
+  var view = document.getElementById('view');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function $(id) { return document.getElementById(id); }
+  function msg(t, ok) { var m = $('msg'); if (m) { m.textContent = t || ''; m.className = 'msg' + (ok ? ' ok' : ''); } }
+
+  function signIn() {
+    view.innerHTML = '<p>Sign in with the email you use for BagFree and we will send you a one-time link and code.</p>' +
+      '<label for="em">Email</label><input id="em" type="email" autocomplete="email">' +
+      '<button class="btn" id="send" type="button">Email me a sign-in link</button>' +
+      '<div id="codebox" class="hide"><label for="code">Or enter the 6-digit code from the email</label><input id="code" inputmode="numeric" maxlength="8" autocomplete="one-time-code">' +
+      '<button class="btn ghost" id="verify" type="button">Continue</button></div><div id="msg" class="msg"></div>';
+    $('send').onclick = async function () {
+      var email = $('em').value.trim();
+      if (!email) return msg('Enter your email.');
+      this.disabled = true;
+      var r = await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + '/gift.html' } });
+      this.disabled = false;
+      if (r.error) return msg(/signups not allowed|not found/i.test(r.error.message || '') ? 'We could not find an account with that email.' : (r.error.message || 'Could not send the email.'));
+      $('codebox').className = '';
+      msg('Check your email for a link or code.', true);
+    };
+    $('verify').onclick = async function () {
+      var r = await sb.auth.verifyOtp({ email: $('em').value.trim(), token: $('code').value.trim(), type: 'email' });
+      if (r.error) return msg('That code did not work. Try again.');
+      load();
+    };
+  }
+
+  function fmt(d) { try { return new Date(d).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }); } catch (e) { return ''; } }
+
+  async function load() {
+    var s = await sb.auth.getSession();
+    if (!s.data.session) return signIn();
+    var g = await sb.from('gifts').select('*').order('offered_at', { ascending: false });
+    var list = g.data || [];
+    var offer = list.filter(function (x) { return x.status === 'offered' && new Date(x.expires_at) > new Date(); })[0];
+    if (offer) return claimForm(offer);
+    var active = list.filter(function (x) { return x.status === 'claimed' || x.status === 'shipped'; })[0];
+    if (active) {
+      view.innerHTML = '<p>' + (active.status === 'shipped' ? 'Your gift is on its way' + (active.tracking_number ? '. Tracking: ' + esc(active.tracking_number) : '.') : 'Thank you! We have your address and will ship your gift soon.') + '</p>' +
+        '<h2>' + esc(active.item_name || 'Gift') + '</h2><p>' + esc(active.ship_name) + '<br>' + esc(active.ship_line1) + ' ' + esc(active.ship_line2) + '<br>' + esc(active.ship_city) + ', ' + esc(active.ship_region) + ' ' + esc(active.ship_postal) + '</p>';
+      return;
+    }
+    view.innerHTML = '<p>You do not have a gift waiting right now. Each month we randomly choose a few BagFree users, so check your email and the BagFree app.</p><a class="btn ghost" style="text-align:center;text-decoration:none" href="/">Back to BagFree</a>';
+  }
+
+  async function claimForm(offer) {
+    var c = await sb.from('gift_catalog').select('*').eq('active', true).order('sort_order');
+    var items = c.data || [];
+    if (!items.length) { view.innerHTML = '<p>Gifts are being restocked. Please check back soon.</p>'; return; }
+    view.innerHTML = '<p>Congratulations! Pick your gift and tell us where to send it. Please claim by ' + esc(fmt(offer.expires_at)) + '. We ship it to you in a BagFree bag.</p>' +
+      '<h2>Choose your gift</h2>' +
+      items.map(function (it, i) { return '<label class="opt"><input type="radio" name="item" value="' + esc(it.id) + '"' + (i === 0 ? ' checked' : '') + '><b>' + esc(it.name) + '</b><span>' + esc(it.description) + '</span></label>'; }).join('') +
+      '<h2>Where should we send it?</h2>' +
+      '<label for="n">Full name</label><input id="n" autocomplete="name">' +
+      '<label for="a1">Street address</label><input id="a1" autocomplete="address-line1">' +
+      '<label for="a2">Apt, suite or room (optional)</label><input id="a2" autocomplete="address-line2">' +
+      '<div class="row"><div><label for="ct">City</label><input id="ct" autocomplete="address-level2"></div><div><label for="st">State</label><input id="st" autocomplete="address-level1" maxlength="30"></div><div><label for="zp">ZIP</label><input id="zp" autocomplete="postal-code" maxlength="12"></div></div>' +
+      '<label for="ph">Phone (optional)</label><input id="ph" type="tel" autocomplete="tel">' +
+      '<button class="btn" id="go" type="button">Accept my gift</button><button class="btn ghost" id="no" type="button">No thanks</button><div id="msg" class="msg"></div>' +
+      '<small>We only use your name and address to ship this gift.</small>';
+    $('go').onclick = async function () {
+      var sel = document.querySelector('input[name=item]:checked');
+      var v = { n: $('n').value.trim(), a1: $('a1').value.trim(), ct: $('ct').value.trim(), st: $('st').value.trim(), zp: $('zp').value.trim() };
+      if (!sel || !v.n || !v.a1 || !v.ct || !v.st || !v.zp) return msg('Please fill in your name and full address.');
+      this.disabled = true;
+      var r = await sb.rpc('claim_gift', { p_id: offer.id, p_item_id: sel.value, p_name: v.n, p_line1: v.a1, p_line2: $('a2').value.trim(), p_city: v.ct, p_region: v.st, p_postal: v.zp, p_phone: $('ph').value.trim() });
+      if (r.error) { this.disabled = false; return msg(/expired/i.test(r.error.message) ? 'Sorry, this gift has expired.' : 'Could not save that. Please try again.'); }
+      load();
+    };
+    $('no').onclick = async function () {
+      if (!confirm('Decline this gift?')) return;
+      await sb.rpc('decline_gift', { p_id: offer.id });
+      load();
+    };
+  }
+
+  sb.auth.onAuthStateChange(function (e) { if (e === 'SIGNED_IN') load(); });
+  load();
+})();
+</script>
+</body>
+</html>
