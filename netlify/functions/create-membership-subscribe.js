@@ -46,7 +46,7 @@ exports.handler = async (event) => {
           recurring: { interval: 'month' },
           product_data: {
             name: `BagFree ${tier.name}`,
-            description: `${tier.discount_pct}% off rides, Valet, Delivery and Second Journey, plus boosted BagFree Points.`,
+            description: `Free delivery on every order, priority handling, ${tier.discount_pct}% off, plus boosted BagFree Points.`,
           },
         },
       }],
