@@ -11,7 +11,7 @@ async function notifyAdmins(ticket, text, isNew) {
     const r = await fetch(`${url}/rest/v1/app_admins?select=user_id`, { headers: serviceHeaders() });
     for (const a of r.ok ? await r.json() : []) await sendPush(a.user_id, { title, body: String(text).slice(0, 120), data: { type: 'support', ticket_id: ticket.id } });
   } catch (e) { console.error('support push failed', e.message); }
-  const key = process.env.RESEND_API_KEY, to = process.env.CONCIERGE_TEAM_EMAIL;
+  const key = process.env.RESEND_API_KEY, to = process.env.CONCIERGE_TEAM_EMAIL || 'larry@bagfree.app';
   if (key && to) {
     await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: process.env.CONCIERGE_FROM_EMAIL || 'concierge@bagfree.app', to: [to], subject: `${title} (${ticket.category})`,
