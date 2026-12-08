@@ -14,7 +14,7 @@ async function notifyAdmins(ticket, text, isNew) {
   const key = process.env.RESEND_API_KEY, to = process.env.CONCIERGE_TEAM_EMAIL || 'larry@bagfree.app';
   if (key && to) {
     await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: process.env.CONCIERGE_FROM_EMAIL || 'concierge@bagfree.app', to: [to], subject: `${title} (${ticket.category})`,
+      body: JSON.stringify({ from: process.env.CONCIERGE_FROM_EMAIL || 'concierge@bagfree.app', to: String(to).split(',').map((x) => x.trim()).filter(Boolean), subject: `${title} (${ticket.category})`,
         html: `<p style="font-family:Arial,sans-serif;font-size:14px"><b>${esc(ticket.subject)}</b><br>${esc(ticket.user_name || '')} ${esc(ticket.user_email || '')}${ticket.ref ? `<br>Ref: ${esc(ticket.ref)}` : ''}</p><p style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${esc(text)}</p><p style="font-family:Arial,sans-serif;font-size:12px;color:#666">Reply in the BagFree app: Account → Support inbox.</p>` }) }).catch((e) => console.error('support email failed', e.message));
   }
 }
